@@ -781,8 +781,10 @@ def create_sdmd_router(store: SdmdStore | None, *, atlas_dir: Path | None = None
                 continue
             if not isinstance(raw, dict) or not isinstance(raw.get("diagram_id"), str):
                 continue
-            if raw.get("review", {}).get("status") if isinstance(raw.get("review"), dict) else None:
-                atlas[str(raw["diagram_id"])] = raw
+            review = raw.get("review")
+            if not isinstance(review, dict) or not review.get("status"):
+                continue
+            atlas[str(raw["diagram_id"])] = raw
 
     @router.get("/regions")
     def regions() -> dict[str, object]:
