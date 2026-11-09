@@ -756,13 +756,15 @@ def _load_overrides(root: Path) -> dict[str, tuple[AuConstraint, ...]]:
     return result
 
 
-def create_sdmd_router(store: SdmdStore) -> APIRouter:
+def create_sdmd_router(store: SdmdStore | None, *, atlas_dir: Path | None = None) -> APIRouter:
     """Create the SDMD API router over a store.
 
     Parameters
     ----------
-    store : SdmdStore
-        The loaded SDMD store.
+    store : SdmdStore or None
+        The loaded AU store, or None for atlas-only operation.
+    atlas_dir : Path or None, optional
+        Directory of reviewed diagram JSON files and the coverage registry.
 
     Returns
     -------
@@ -770,11 +772,27 @@ def create_sdmd_router(store: SdmdStore) -> APIRouter:
         A router with the ``/api/sdmd`` prefix.
     """
     router = APIRouter(prefix="/api/sdmd", tags=["sdmd"])
+    atlas: dict[str, dict[str, object]] = {}
+    if atlas_dir is not None and Path(atlas_dir).is_dir():
+        for path in sorted(Path(atlas_dir).glob("*.json")):
+            try:
+                raw = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if not isinstance(raw, dict) or not isinstance(raw.get("diagram_id"), str):
+                continue
+            review = raw.get("review")
+            if not isinstance(review, dict) or not review.get("status"):
+                continue
+            atlas[str(raw["diagram_id"])] = raw
 
     @router.get("/regions")
     def regions() -> dict[str, object]:
         """Return the distinct regions."""
-        return {"schema_version": API_SCHEMA_VERSION, "regions": store.regions()}
+        return {
+            "schema_version": API_SCHEMA_VERSION,
+            "regions": store.regions() if store is not None else [],
+        }
 
     @router.get("/coverage")
     def coverage(
@@ -795,18 +813,57 @@ def create_sdmd_router(store: SdmdStore) -> APIRouter:
             raise HTTPException(status_code=404, detail=f"unknown current BEC label {bec!r}")
         return {"schema_version": API_SCHEMA_VERSION, "row": row}
 
+    @router.get("/atlas")
+    def atlas_index() -> dict[str, object]:
+        """Return the reviewed diagram atlas and the BC coverage registry."""
+        diagrams = []
+        for diagram_id, raw in sorted(atlas.items()):
+            review = raw.get("review") if isinstance(raw.get("review"), dict) else {}
+            source = raw.get("source") if isinstance(raw.get("source"), dict) else {}
+            isopleths = raw.get("isopleths")
+            diagrams.append(
+                {
+                    "diagram_id": diagram_id,
+                    "species_group": raw.get("species_group"),
+                    "region": raw.get("region"),
+                    "bec_zone": raw.get("bec_zone"),
+                    "bec_subzone": raw.get("bec_subzone"),
+                    "bec_variant": raw.get("bec_variant"),
+                    "site_index": raw.get("site_index"),
+                    "review": review,
+                    "source": source,
+                    "curve_count": len(isopleths) if isinstance(isopleths, list) else 0,
+                    "has_cai_band": bool(raw.get("cai_band")),
+                }
+            )
+        return {
+            "schema_version": API_SCHEMA_VERSION,
+            "diagrams": diagrams,
+            "coverage": coverage_payload(),
+        }
+
+    @router.get("/atlas/{diagram_id}")
+    def atlas_diagram(diagram_id: str) -> dict[str, object]:
+        """Return one reviewed diagram from the atlas."""
+        raw = atlas.get(diagram_id)
+        if raw is None:
+            raise HTTPException(status_code=404, detail=f"unknown atlas diagram {diagram_id!r}")
+        return raw
+
     @router.get("/aus")
     def aus(region: str | None = Query(None)) -> dict[str, object]:
         """Return the AUs, optionally filtered by region."""
         return {
             "schema_version": API_SCHEMA_VERSION,
             "region": region,
-            "aus": store.aus(region),
+            "aus": store.aus(region) if store is not None else [],
         }
 
     @router.get("/au/{au_id}")
     def au(au_id: str) -> dict[str, object]:
         """Return one AU detail."""
+        if store is None:
+            raise HTTPException(status_code=404, detail="this service has no SDMD AU store")
         try:
             return store.au(au_id)
         except SdmdNotFoundError as error:
@@ -815,6 +872,8 @@ def create_sdmd_router(store: SdmdStore) -> APIRouter:
     @router.get("/au/{au_id}/plots")
     def plots(au_id: str) -> dict[str, object]:
         """Return the AU's plot and stand rows."""
+        if store is None:
+            raise HTTPException(status_code=404, detail="this service has no SDMD AU store")
         try:
             return {
                 "schema_version": API_SCHEMA_VERSION,
@@ -827,6 +886,8 @@ def create_sdmd_router(store: SdmdStore) -> APIRouter:
     @router.get("/au/{au_id}/yield")
     def yield_curve(au_id: str) -> dict[str, object]:
         """Return the AU's stand-summary yield curve."""
+        if store is None:
+            raise HTTPException(status_code=404, detail="this service has no SDMD AU store")
         try:
             return {
                 "schema_version": API_SCHEMA_VERSION,
@@ -839,6 +900,8 @@ def create_sdmd_router(store: SdmdStore) -> APIRouter:
     @router.get("/au/{au_id}/sdmd")
     def sdmd(au_id: str) -> dict[str, object]:
         """Return the AU's SDMD points."""
+        if store is None:
+            raise HTTPException(status_code=404, detail="this service has no SDMD AU store")
         try:
             return store.sdmd(au_id)
         except SdmdNotFoundError as error:
@@ -847,6 +910,8 @@ def create_sdmd_router(store: SdmdStore) -> APIRouter:
     @router.get("/au/{au_id}/regimes")
     def regimes(au_id: str) -> dict[str, object]:
         """Return the AU's regimes and constraint status."""
+        if store is None:
+            raise HTTPException(status_code=404, detail="this service has no SDMD AU store")
         try:
             return {
                 "schema_version": API_SCHEMA_VERSION,
@@ -859,6 +924,8 @@ def create_sdmd_router(store: SdmdStore) -> APIRouter:
     @router.get("/au/{au_id}/trajectory")
     def trajectory(au_id: str, regime_id: str = Query(...)) -> dict[str, object]:
         """Return a stored regime trajectory."""
+        if store is None:
+            raise HTTPException(status_code=404, detail="this service has no SDMD AU store")
         try:
             return store.trajectory(au_id, regime_id)
         except SdmdNotFoundError as error:
@@ -871,6 +938,8 @@ def create_sdmd_router(store: SdmdStore) -> APIRouter:
     @router.get("/au/{au_id}/constraint-preview")
     def constraint_preview(au_id: str) -> dict[str, object]:
         """Return the option-space preview for the stored constraints."""
+        if store is None:
+            raise HTTPException(status_code=404, detail="this service has no SDMD AU store")
         try:
             return store.preview(au_id)
         except SdmdNotFoundError as error:
@@ -879,6 +948,8 @@ def create_sdmd_router(store: SdmdStore) -> APIRouter:
     @router.post("/au/{au_id}/constraints")
     def save_constraints(au_id: str, payload: object = Body(...)) -> dict[str, object]:
         """Validate and save a complete constraint set."""
+        if store is None:
+            raise HTTPException(status_code=404, detail="this service has no SDMD AU store")
         try:
             return store.save_constraints(au_id, payload)
         except SdmdNotFoundError as error:

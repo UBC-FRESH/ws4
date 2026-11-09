@@ -57,7 +57,7 @@ def _free_port() -> int:
         return int(sock.getsockname()[1])
 
 
-def _server(tmp_path: Path) -> tuple[_Server, threading.Thread, str]:
+def _server(tmp_path: Path, with_store: bool = True) -> tuple[_Server, threading.Thread, str]:
     """Start the app in a background thread and return its URL."""
     dataset = tmp_path / "dataset"
     dataset.mkdir()
@@ -70,7 +70,10 @@ def _server(tmp_path: Path) -> tuple[_Server, threading.Thread, str]:
         "offset,account,value\n0,feature.Volume,1.0\n", encoding="utf-8"
     )
     (run / "schedule.csv").write_text("block_id,treatment,offset\n", encoding="utf-8")
-    app = create_app(dataset=dataset, runs=runs, sdmd_dir=_store_dir(tmp_path))
+    if with_store:
+        app = create_app(dataset=dataset, runs=runs, sdmd_dir=_store_dir(tmp_path))
+    else:
+        app = create_app(dataset=dataset, runs=runs)
     import uvicorn
 
     port = _free_port()
@@ -135,6 +138,51 @@ def test_au_explorer_tab_renders(tmp_path: Path) -> None:
             page.set_viewport_size({"width": 1024, "height": 768})
             assert page.locator("#sdmd-canvas").is_visible()
             assert page.locator("#sdmd-regime-editor .sdmd-regime-row").count() == 7
+            browser.close()
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+
+
+def test_sdmd_atlas_tab_renders_without_an_au_store(tmp_path: Path) -> None:
+    """Every instance can browse the shared reviewed atlas without SDMD tables."""
+    server, thread, url = _server(tmp_path, with_store=False)
+    try:
+        with sync_playwright() as playwright:
+            try:
+                browser = playwright.chromium.launch(headless=True)
+            except Exception as error:  # pragma: no cover - browser not installed
+                pytest.skip(f"chromium is not available: {error}")
+            page = browser.new_page()
+            errors: list[str] = []
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            page.goto(f"{url}/?run=run1&view=sdmd")
+            page.wait_for_selector("#sdmd-canvas:not([hidden])", timeout=15000)
+            page.wait_for_function(
+                "document.querySelector('#sdmd-title').textContent.includes('SDMD atlas')",
+                timeout=15000,
+            )
+            page.wait_for_function(
+                "document.querySelectorAll('#sdmd-atlas-diagram option').length >= 14",
+                timeout=15000,
+            )
+            page.wait_for_function(
+                "document.querySelectorAll('#sdmd-diagram path.sdmd-iso-height').length > 0",
+                timeout=15000,
+            )
+            assert page.locator("#sdmd-filters").is_hidden()
+            assert page.locator("#sdmd-regime-editor").is_hidden()
+            assert page.locator("#sdmd-atlas-panel").is_visible()
+            page.select_option("#sdmd-atlas-diagram", "cwh-cw-natural")
+            page.wait_for_function(
+                "document.querySelector('#sdmd-title').textContent.includes('cwh-cw-natural')",
+                timeout=15000,
+            )
+            page.wait_for_function(
+                "document.querySelector('#sdmd-atlas-detail').textContent.includes('reviewed')",
+                timeout=15000,
+            )
+            assert not errors, errors
             browser.close()
     finally:
         server.should_exit = True
