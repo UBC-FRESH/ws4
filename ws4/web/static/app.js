@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/OrbitControls.js";
 
-const state = { run: null, year: 0, features: [], view: { s: 1, x: 0, y: 0 }, base: null, skin: null, targets: [], pickedAccount: null, selectedAccounts: new Set(), targetCells: new Map(), watched: new Set(), targetSignature: "", windowValues: new Map(), series: new Map(), runPaused: false, live: { active: false, schedule: new Map(), total: 0 }, history: [], periods: [], periodIndex: 0, periodWidth: 1, yearChosen: false, chatSession: null, chatBusy: false, compareView: false, compare: null, compareAccounts: [], compareToken: 0, compareInitialized: false, layers: null, layerMode: 'current', patchClasses: new Set(), patchCatalog: [], compartmentAccounts: [], compartmentClasses: [], compartmentAccount: '', selectedCompartments: new Set(), baseAttributes: [], baseAttribute: '', roads: [], showRoads: false, usedRoads: [], showUsedRoads: false, blockElements: new Map(), mapEngine: (typeof window.maplibregl !== 'undefined' ? 'maplibre' : 'svg'), mapLibre: null, mapLibreReady: false, mapLoading: false, suppressViewportReload: false, mapTotals: null, mapFitted: false, lidar: null, lidarField: '', lidarRange: null, carbon: null, carbonAccount: '', workspace: 'map', subview: { results: 'reports', data: 'dataset' }, datasetSummary: null, geometryAvailable: true, selectedBlock: null, selectedGeometry: null, pendingBlock: null, pendingPeriod: null, urlReady: false, targetSeries: null, chartDirty: false, targetSort: { key: null, direction: 1 }, sdmd: { available: false, regions: [], aus: [], region: '', au: '', source: '', detail: null, plots: [], yield: [], points: null, regimes: [], preview: null, trajectory: '', trajectoryData: null, yieldMetric: 'volume_m3_ha' }, runSource: null, runSummary: null, scenario: { liveRows: [], list: [], loadedId: '', source: 'Live targets' }, realized: new Map(), fire: { scenes: [], selected: '', selectedB: '', payloads: new Map(), activePayload: null, playing: false }, console: { schema: null, token: '', job: null, timer: null, offset: 0, busy: false }, portfolioScan: [], portfolioTargets: [], pareto: { available: false, artifact: '', data: null, chart: null, cloud: null, selected: null, pinned: [], screen: [], artifacts: [] } };
+const state = { run: null, year: 0, features: [], view: { s: 1, x: 0, y: 0 }, base: null, skin: null, targets: [], pickedAccount: null, selectedAccounts: new Set(), targetCells: new Map(), watched: new Set(), targetSignature: "", windowValues: new Map(), series: new Map(), runPaused: false, live: { active: false, schedule: new Map(), total: 0 }, history: [], periods: [], periodIndex: 0, periodWidth: 1, yearChosen: false, chatSession: null, chatBusy: false, compareView: false, compare: null, compareAccounts: [], compareToken: 0, compareInitialized: false, layers: null, layerMode: 'current', patchClasses: new Set(), patchCatalog: [], compartmentAccounts: [], compartmentClasses: [], compartmentAccount: '', selectedCompartments: new Set(), baseAttributes: [], baseAttribute: '', roads: [], showRoads: false, usedRoads: [], showUsedRoads: false, blockElements: new Map(), mapEngine: (typeof window.maplibregl !== 'undefined' ? 'maplibre' : 'svg'), mapLibre: null, mapLibreReady: false, mapLoading: false, suppressViewportReload: false, mapTotals: null, mapFitted: false, lidar: null, lidarField: '', lidarRange: null, carbon: null, carbonAccount: '', workspace: 'map', subview: { results: 'reports', data: 'dataset' }, datasetSummary: null, geometryAvailable: true, selectedBlock: null, selectedGeometry: null, pendingBlock: null, pendingPeriod: null, urlReady: false, targetSeries: null, chartDirty: false, targetSort: { key: null, direction: 1 }, sdmd: { available: false, atlas: [], atlasOnly: false, showAtlas: false, atlasDiagramId: '', atlasDiagram: null, regions: [], aus: [], region: '', au: '', source: '', detail: null, plots: [], yield: [], points: null, regimes: [], preview: null, trajectory: '', trajectoryData: null, yieldMetric: 'volume_m3_ha' }, runSource: null, runSummary: null, scenario: { liveRows: [], list: [], loadedId: '', source: 'Live targets' }, realized: new Map(), fire: { scenes: [], selected: '', selectedB: '', payloads: new Map(), activePayload: null, playing: false }, console: { schema: null, token: '', job: null, timer: null, offset: 0, busy: false }, portfolioScan: [], portfolioTargets: [], pareto: { available: false, artifact: '', data: null, chart: null, cloud: null, selected: null, pinned: [], screen: [], artifacts: [] } };
 
 state.estate3d = { open: false, features: [], yaw: -0.55, zoom: 1, exaggeration: 1, hits: [] };
 const ESTATE_3D_LIMIT = 2000;
@@ -4062,6 +4062,7 @@ function renderSdmdLegend() {
     ['qmd', 'QMD isopleth'],
     ['limit', 'Competition / mortality limit'],
   ]) {
+    if ((state.sdmd.showAtlas || state.sdmd.atlasOnly) && ['obs', 'env', 'traj'].includes(kind)) continue;
     const item = document.createElement('span');
     item.className = kind;
     item.textContent = text;
@@ -4141,11 +4142,15 @@ function renderSdmdDiagram() {
     .map((point) => ({ tph: sdmdNumber(point[0]), volume: sdmdNumber(point[1]) }))
     .filter((point) => point.tph > 0 && point.volume > 0);
   const trajectory = state.sdmd.trajectoryData?.points ?? [];
+  const isoplethBounds = (state.sdmd.showAtlas || state.sdmd.atlasOnly)
+    ? isopleths.flatMap((isopleth) => (isopleth.points ?? []).map((point) => ({ tph: point[0], volume: point[1] })))
+    : [];
   const width = 720, height = 420, left = 62, right = 22, top = 20, bottom = 42;
   const all = [
     ...points,
     ...trajectory.map((point) => ({ tph: point[0], mean_tree_volume_m3: point[1] })),
     ...caiBand,
+    ...isoplethBounds,
   ]
     .map((point) => ({ tph: sdmdNumber(point.tph), volume: sdmdNumber(point.mean_tree_volume_m3 ?? point.volume) }))
     .filter((point) => point.tph > 0 && point.volume > 0);
@@ -4246,9 +4251,14 @@ function renderSdmdDiagram() {
     });
   }
   if (note) {
-    const status = state.sdmd.trajectoryData?.status;
-    const caiNote = caiBand.length ? ' Grey band: source CAI density range (display-only, no numeric level).' : '';
-    note.textContent = `Black dots: ${points.length} observed plots. Blue polygon: observed envelope (${envelope.length} vertices).${caiNote} ${trajectory.length ? `Orange dashed: selected regime path (${trajectory.length} points, ${status ?? 'loaded'}).` : 'Pick a trajectory above to draw an orange path.'}`;
+    if (state.sdmd.showAtlas || state.sdmd.atlasOnly) {
+      const caiNote = caiBand.length ? ' Grey band: source CAI density range (display-only, no numeric level).' : '';
+      note.textContent = `Reviewed reference diagram: ${isopleths.length} isopleths.${caiNote} No plot evidence or regime path is attached to atlas mode.`;
+    } else {
+      const status = state.sdmd.trajectoryData?.status;
+      const caiNote = caiBand.length ? ' Grey band: source CAI density range (display-only, no numeric level).' : '';
+      note.textContent = `Black dots: ${points.length} observed plots. Blue polygon: observed envelope (${envelope.length} vertices).${caiNote} ${trajectory.length ? `Orange dashed: selected regime path (${trajectory.length} points, ${status ?? 'loaded'}).` : 'Pick a trajectory above to draw an orange path.'}`;
+    }
   }
 }
 
@@ -4479,8 +4489,13 @@ function renderSdmdPreview() {
 }
 
 function renderSdmd() {
+  if (state.sdmd.showAtlas || state.sdmd.atlasOnly) {
+    renderSdmdAtlas();
+    return;
+  }
   const detail = state.sdmd.detail;
   if (!detail) return;
+  setSdmdAtlasMode(false);
   $('sdmd-title').textContent = detail.au_id;
   $('sdmd-subtitle').textContent = `${detail.region} · ${detail.plot_count} plots · ages ${detail.age_min ?? '—'}–${detail.age_max ?? '—'} · ${(detail.leading_species ?? []).join(', ') || 'no species'}`;
   $('sdmd-au-meta').textContent = `${detail.regime_count} regimes · ${detail.constraint_count} saved constraints`;
@@ -4533,31 +4548,151 @@ function renderSdmd() {
 }
 
 async function loadSdmdAvailability() {
-  try {
-    const payload = await api('api/sdmd/regions');
-    state.sdmd.available = true;
-    state.sdmd.regions = payload.regions ?? [];
-    const select = $('sdmd-region');
-    select.replaceChildren();
-    const all = document.createElement('option');
-    all.value = '';
-    all.textContent = 'All regions';
-    select.append(all);
-    for (const region of state.sdmd.regions) {
-      const option = document.createElement('option');
-      option.value = region;
-      option.textContent = region;
-      select.append(option);
-    }
-    $('sdmd-empty').hidden = true;
-    $('sdmd-status').textContent = 'choose an AU';
-    await loadSdmdAUs();
-    await loadSdmdCoverage();
-    syncNavigation();
-  } catch (error) {
+  let atlas = null;
+  let regionsPayload = null;
+  try { atlas = await api('api/sdmd/atlas'); } catch { /* atlas not served */ }
+  try { regionsPayload = await api('api/sdmd/regions'); } catch { /* no AU store */ }
+  const diagrams = Array.isArray(atlas?.diagrams) ? atlas.diagrams : [];
+  const regions = Array.isArray(regionsPayload?.regions) ? regionsPayload.regions : [];
+  if (!diagrams.length && !regions.length) {
     state.sdmd.available = false;
     $('sdmd-status').textContent = 'SDMD API not served.';
     $('sdmd-empty').hidden = false;
+    return;
+  }
+  state.sdmd.available = true;
+  state.sdmd.atlas = diagrams;
+  state.sdmd.regions = regions;
+  state.sdmd.atlasOnly = regions.length === 0;
+  state.sdmd.showAtlas = state.sdmd.atlasOnly;
+  $('sdmd-empty').hidden = true;
+  const atlasSelect = $('sdmd-atlas-diagram');
+  atlasSelect.replaceChildren();
+  for (const diagram of diagrams) {
+    const option = document.createElement('option');
+    option.value = diagram.diagram_id;
+    const bec = `${diagram.bec_zone ?? ''}${diagram.bec_subzone ?? ''}${diagram.bec_variant ?? ''}`;
+    option.textContent = `${diagram.diagram_id} · ${bec || 'BEC ?'} · ${diagram.species_group ?? 'species ?'}`;
+    atlasSelect.append(option);
+  }
+  const reviewed = diagrams.filter((diagram) => (diagram.review?.status ?? '') === 'reviewed').length;
+  $('sdmd-atlas-panel').hidden = diagrams.length === 0;
+  $('sdmd-atlas-count').textContent = diagrams.length
+    ? `${reviewed} reviewed · ${diagrams.length - reviewed} provisional`
+    : '';
+  if (diagrams.length) {
+    const preferred = diagrams.some((diagram) => diagram.diagram_id === state.sdmd.atlasDiagramId)
+      ? state.sdmd.atlasDiagramId
+      : diagrams.find((diagram) => diagram.diagram_id === 'idf-dk3-fdi-natural')?.diagram_id ?? diagrams[0].diagram_id;
+    atlasSelect.value = preferred;
+  }
+  const select = $('sdmd-region');
+  select.replaceChildren();
+  const all = document.createElement('option');
+  all.value = '';
+  all.textContent = 'All regions';
+  select.append(all);
+  for (const region of regions) {
+    const option = document.createElement('option');
+    option.value = region;
+    option.textContent = region;
+    select.append(option);
+  }
+  $('sdmd-status').textContent = regions.length ? 'choose an AU' : 'atlas mode · no AU store attached';
+  await loadSdmdCoverage();
+  if (regions.length) {
+    state.sdmd.atlasOnly = false;
+    state.sdmd.showAtlas = false;
+    await loadSdmdAUs();
+  } else {
+    await loadSdmdAtlasDiagram(atlasSelect.value);
+  }
+  syncNavigation();
+}
+
+async function loadSdmdAtlasDiagram(diagramId) {
+  if (!diagramId) return;
+  try {
+    const diagram = await api(`api/sdmd/atlas/${encodeURIComponent(diagramId)}`);
+    state.sdmd.atlasDiagramId = diagramId;
+    state.sdmd.atlasDiagram = diagram;
+    state.sdmd.showAtlas = true;
+    state.sdmd.points = { diagram, points: [], envelope: [] };
+    state.sdmd.trajectoryData = null;
+    state.sdmd.trajectory = '';
+    $('sdmd-atlas-diagram').value = diagramId;
+    $('sdmd-status').textContent = 'atlas mode · browse the reviewed diagrams';
+    renderSdmdAtlas();
+  } catch (error) {
+    $('sdmd-status').textContent = `Atlas diagram unavailable: ${error.message}`;
+  }
+}
+
+function setSdmdAtlasMode(enabled) {
+  $('tab-sdmd').classList.toggle('sdmd-atlas-mode', enabled);
+  $('sdmd-canvas').classList.toggle('sdmd-atlas-mode', enabled);
+  $('sdmd-filters').hidden = enabled;
+  $('sdmd-au-meta').hidden = enabled;
+  $('sdmd-constraints-title').hidden = enabled;
+  $('sdmd-constraints-hint').hidden = enabled;
+  $('sdmd-regime-editor').hidden = enabled;
+  $('sdmd-preview').hidden = enabled;
+  $('sdmd-use').hidden = enabled;
+  document.querySelector('.sdmd-canvas-actions').hidden = enabled;
+  $('sdmd-atlas-back').hidden = !enabled || state.sdmd.atlasOnly || !state.sdmd.regions.length;
+}
+
+function renderSdmdAtlas() {
+  const diagram = state.sdmd.atlasDiagram;
+  if (!diagram) return;
+  setSdmdAtlasMode(true);
+  const bec = `${diagram.bec_zone ?? ''}${diagram.bec_subzone ?? ''}${diagram.bec_variant ?? ''}`;
+  $('sdmd-title').textContent = `SDMD atlas · ${diagram.diagram_id}`;
+  $('sdmd-subtitle').textContent = `${bec || 'BEC unknown'} · ${diagram.species_group ?? 'species unknown'} · site index ${diagram.site_index ?? '—'} · ${(diagram.isopleths ?? []).length} isopleths`;
+  state.sdmd.points = { diagram, points: [], envelope: [] };
+  state.sdmd.trajectoryData = null;
+  renderSdmdLegend();
+  renderSdmdDiagram();
+  renderSdmdAtlasDetail(diagram);
+}
+
+function renderSdmdAtlasDetail(diagram) {
+  const host = $('sdmd-atlas-detail');
+  if (!host) return;
+  host.replaceChildren();
+  const review = diagram.review ?? {};
+  const source = diagram.source ?? {};
+  const matches = (state.sdmd.coverage ?? []).filter((row) =>
+    String(row.diagram_ids ?? '').split(';').map((item) => item.trim()).includes(diagram.diagram_id)
+  );
+  const add = (label, value) => {
+    const row = document.createElement('p');
+    const key = document.createElement('strong');
+    key.textContent = `${label}: `;
+    row.append(key, document.createTextNode(value === undefined || value === null || value === '' ? '—' : String(value)));
+    host.append(row);
+  };
+  add('Review', `${review.status ?? 'unknown'} · ${review.reviewer ?? 'unattributed'} · ${review.reviewed_utc ?? 'no date'}`);
+  add('Species / origin', `${diagram.species_group ?? '—'} · ${diagram.origin ?? '—'}`);
+  add('Source', source.citation ?? '—');
+  add('Licence', source.licence ?? '—');
+  const becs = [...new Set(matches.map((row) => row.bec))].sort();
+  add('Coverage', `${matches.length} BEC labels · ${becs.slice(0, 12).join(', ')}${becs.length > 12 ? '…' : ''}`);
+  const aus = [...new Set(matches.flatMap((row) => String(row.au_ids ?? '').split(';')).map((item) => item.trim()).filter(Boolean))];
+  add('AU evidence', aus.length ? aus.join(', ') : 'No AU store for this diagram');
+  if (matches.length) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'sdmd-atlas-jump';
+    button.textContent = `Show ${becs[0]} in coverage`;
+    button.addEventListener('click', () => {
+      const zoneSelect = $('sdmd-coverage-zone');
+      zoneSelect.value = matches[0].zone;
+      fillSdmdCoverageBecs();
+      $('sdmd-coverage-bec').value = matches[0].bec;
+      renderSdmdCoverageDetail();
+    });
+    host.append(button);
   }
 }
 
@@ -4690,6 +4825,7 @@ async function loadSdmdAu(auId) {
     state.sdmd.source = '';
     state.sdmd.trajectory = '';
     state.sdmd.trajectoryData = null;
+    state.sdmd.showAtlas = false;
     $('sdmd-status').textContent = '';
     $('sdmd-au').value = auId;
     renderSdmd();
@@ -4779,6 +4915,15 @@ function wireSdmd() {
   });
   $('sdmd-coverage-zone').addEventListener('change', fillSdmdCoverageBecs);
   $('sdmd-coverage-bec').addEventListener('change', renderSdmdCoverageDetail);
+  $('sdmd-atlas-diagram').addEventListener('change', () => loadSdmdAtlasDiagram($('sdmd-atlas-diagram').value));
+  $('sdmd-atlas-back').addEventListener('click', async () => {
+    if (state.sdmd.au) {
+      await loadSdmdAu(state.sdmd.au);
+    } else {
+      state.sdmd.showAtlas = false;
+      renderSdmd();
+    }
+  });
   $('sdmd-au').addEventListener('change', async () => {
     await loadSdmdAu($('sdmd-au').value);
     if (state.workspace === 'sdmd') updateUrl();
