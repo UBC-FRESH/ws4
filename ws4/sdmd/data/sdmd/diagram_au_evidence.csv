@@ -1,0 +1,16 @@
+diagram_id,au_id,evidence_origin,evidence_status,note
+cdf-cwh-fdc-natural,AU-CDFmm-TSA38-FDC,natural,reviewed,Public PSP natural-origin cluster visits; 11 plots.
+cdf-cwh-fdc-planted,,planted,origin_gap,The public PSP compilation is natural-origin. eYSM or planting records are required for a planted-origin AU.
+cdf-cwh-ss-natural,AU-CWHvm1-TSA46-SS,natural,reviewed,Public PSP natural-origin cluster visits; 11 plots.
+cdf-cwh-ss-planted,,planted,origin_gap,The public PSP compilation is natural-origin. eYSM or planting records are required for a planted-origin AU.
+cwh-cw-natural,AU-CWHvm1-TSA38-CW,natural,reviewed,Public PSP natural-origin cluster visits; 11 plots.
+cwh-cw-planted,,planted,origin_gap,The public PSP compilation is natural-origin. eYSM or planting records are required for a planted-origin AU.
+cwh-hw-natural,AU-CWHvm1-TSA48-HW,natural,reviewed,Public PSP natural-origin cluster visits; 11 plots.
+cwh-hw-planted,,planted,origin_gap,The public PSP compilation is natural-origin. eYSM or planting records are required for a planted-origin AU.
+idf-dk3-fdi-illustrative,,natural,provisional,Provisional illustrative FDI diagram; not reviewed AU evidence.
+idf-dk3-fdi-natural,AU-IDFdk3-TSA23-FDI,natural,reviewed,Existing TSA 23 IDFdk3 public PSP pilot.
+idf-dk3-fdi-planted,,planted,origin_gap,The public PSP compilation is natural-origin. eYSM or planting records are required for a planted-origin AU.
+idf-dk3-pli-natural,AU-IDFdk3-TSA23-PLI,natural,reviewed,Existing TSA 23 IDFdk3 lodgepole pine public PSP pilot.
+idf-dk3-pli-planted,,planted,origin_gap,The public PSP compilation is natural-origin. eYSM or planting records are required for a planted-origin AU.
+sbs-sw-natural,AU-SBSdw1-TSA24-SW,natural,reviewed,Public PSP natural-origin cluster visits; 11 plots.
+sbs-sw-planted,,planted,origin_gap,The public PSP compilation is natural-origin. eYSM or planting records are required for a planted-origin AU.
