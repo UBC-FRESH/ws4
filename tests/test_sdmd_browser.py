@@ -70,8 +70,10 @@ def _server(tmp_path: Path, with_store: bool = True) -> tuple[_Server, threading
         "offset,account,value\n0,feature.Volume,1.0\n", encoding="utf-8"
     )
     (run / "schedule.csv").write_text("block_id,treatment,offset\n", encoding="utf-8")
-    kwargs = {"sdmd_dir": _store_dir(tmp_path)} if with_store else {}
-    app = create_app(dataset=dataset, runs=runs, **kwargs)
+    if with_store:
+        app = create_app(dataset=dataset, runs=runs, sdmd_dir=_store_dir(tmp_path))
+    else:
+        app = create_app(dataset=dataset, runs=runs)
     import uvicorn
 
     port = _free_port()
