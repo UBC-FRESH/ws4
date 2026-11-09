@@ -40,6 +40,8 @@ instance. AU analysis remains available only where a validated AU store exists.
 
 ## Verification
 
+- Dashboard: `OVERALL: GREEN` (lint, format, types, tests, validator, docs,
+  docstrings).
 - `pytest -q -o addopts=''`: 2074 passed.
 - `ruff check` and `mypy --strict` pass on the changed Python modules.
 - New API coverage: atlas index, atlas diagram, coverage count, empty AU store,
