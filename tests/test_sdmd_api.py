@@ -388,3 +388,21 @@ def test_atlas_router_serves_reviewed_diagrams_without_an_au_store() -> None:
     assert len(detail.json()["isopleths"]) == 36
     assert client.get("/api/sdmd/regions").json()["regions"] == []
     assert client.get("/api/sdmd/au/AU-MISSING").status_code == 404
+
+
+def test_atlas_reports_origin_specific_au_evidence() -> None:
+    """Natural evidence is attached per diagram; planted origin gaps are explicit."""
+    atlas_dir = Path(__file__).resolve().parents[1] / "ws4" / "sdmd" / "data" / "sdmd"
+    app = FastAPI()
+    app.include_router(create_sdmd_router(None, atlas_dir=atlas_dir))
+    client = TestClient(app)
+    payload = client.get("/api/sdmd/atlas").json()
+    by_id = {item["diagram_id"]: item for item in payload["diagrams"]}
+    natural = by_id["cdf-cwh-fdc-natural"]["au_evidence"]
+    assert natural[0]["au_id"] == "AU-CDFmm-TSA38-FDC"
+    assert natural[0]["origin"] == "natural"
+    assert natural[0]["status"] == "reviewed"
+    planted = by_id["cdf-cwh-fdc-planted"]["au_evidence"]
+    assert planted[0]["au_id"] == ""
+    assert planted[0]["origin"] == "planted"
+    assert planted[0]["status"] == "origin_gap"

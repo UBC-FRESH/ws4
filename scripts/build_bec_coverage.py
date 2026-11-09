@@ -27,7 +27,16 @@ DIAGRAM_META: dict[str, tuple[str, str, str]] = {
     "swp": ("SW", "planted", "swp"),
 }
 
-AU_EVIDENCE: dict[str, tuple[str, ...]] = {"IDFdk3": ("AU-IDFdk3-TSA23-FDI", "AU-IDFdk3-TSA23-PLI")}
+AU_EVIDENCE: dict[str, tuple[str, ...]] = {
+    "IDFdk3": ("AU-IDFdk3-TSA23-FDI", "AU-IDFdk3-TSA23-PLI"),
+    "CDFmm": ("AU-CDFmm-TSA38-FDC",),
+    "CWHvm1": (
+        "AU-CWHvm1-TSA46-SS",
+        "AU-CWHvm1-TSA38-CW",
+        "AU-CWHvm1-TSA48-HW",
+    ),
+    "SBSdw1": ("AU-SBSdw1-TSA24-SW",),
+}
 
 
 def _atlas_applicability() -> dict[str, list[tuple[str, str]]]:
@@ -117,6 +126,11 @@ def build_coverage() -> pd.DataFrame:
             status = "no_diagram"
             note = "No diagram in the 14-public Atlas covers this zone."
         au_ids = AU_EVIDENCE.get(bec, ())
+        if au_ids:
+            note = (
+                f"{note} Natural-origin AU evidence: {', '.join(au_ids)}; "
+                "planted origin remains a gap."
+            )
         rows.append(
             {
                 "bec": bec,
