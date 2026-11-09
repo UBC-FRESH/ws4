@@ -4613,7 +4613,9 @@ async function loadSdmdAvailability() {
 async function loadSdmdAtlasDiagram(diagramId) {
   if (!diagramId) return;
   try {
-    const diagram = await api(`api/sdmd/atlas/${encodeURIComponent(diagramId)}`);
+    const raw = await api(`api/sdmd/atlas/${encodeURIComponent(diagramId)}`);
+    const entry = (state.sdmd.atlas ?? []).find((item) => item.diagram_id === diagramId);
+    const diagram = { ...raw, au_evidence: entry?.au_evidence ?? [] };
     state.sdmd.atlasDiagramId = diagramId;
     state.sdmd.atlasDiagram = diagram;
     state.sdmd.showAtlas = true;
@@ -4678,8 +4680,17 @@ function renderSdmdAtlasDetail(diagram) {
   add('Licence', source.licence ?? '—');
   const becs = [...new Set(matches.map((row) => row.bec))].sort();
   add('Coverage', `${matches.length} BEC labels · ${becs.slice(0, 12).join(', ')}${becs.length > 12 ? '…' : ''}`);
-  const aus = [...new Set(matches.flatMap((row) => String(row.au_ids ?? '').split(';')).map((item) => item.trim()).filter(Boolean))];
-  add('AU evidence', aus.length ? aus.join(', ') : 'No AU store for this diagram');
+  const evidence = Array.isArray(diagram.au_evidence) ? diagram.au_evidence : [];
+  if (evidence.length) {
+    for (const item of evidence) {
+      add(
+        `AU evidence (${item.origin ?? 'origin ?'})`,
+        `${item.status ?? 'unknown'}${item.au_id ? ` · ${item.au_id}` : ' · no AU'} · ${item.note ?? ''}`.trim(),
+      );
+    }
+  } else {
+    add('AU evidence', 'No AU store for this diagram');
+  }
   if (matches.length) {
     const button = document.createElement('button');
     button.type = 'button';

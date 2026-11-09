@@ -103,7 +103,9 @@ class SdmdStore:
     constraints : tuple of AuConstraint
         The base constraint table.
     diagram : SdmdDiagram or None
-        The diagram, when ``diagram.json`` is present.
+        The default diagram, when ``diagram.json`` is present.
+    diagrams : dict of str to SdmdDiagram
+        Per-AU diagrams loaded from ``diagrams/<au_id>.json``.
     initial_volume : dict or None
         The measured initial volume, when ``initial_volume.json`` is present.
     """
@@ -116,6 +118,7 @@ class SdmdStore:
     regimes: tuple[Regime, ...]
     constraints: tuple[AuConstraint, ...]
     diagram: SdmdDiagram | None = None
+    diagrams: dict[str, SdmdDiagram] = field(default_factory=dict, repr=False)
     initial_volume: dict[str, object] | None = None
     _overrides: dict[str, tuple[AuConstraint, ...]] = field(default_factory=dict, repr=False)
     _lock: LockType = field(default_factory=threading.Lock, repr=False, compare=False)
@@ -147,9 +150,9 @@ class SdmdStore:
         for au_id in sorted(set(plots["au_id"].dropna().astype(str))):
             rows = plots[plots["au_id"].astype(str) == au_id]
             becs = (
-                rows["bec_zone"].astype(str)
-                + rows["bec_subzone"].astype(str)
-                + rows["bec_variant"].astype(str)
+                rows["bec_zone"].fillna("").astype(str)
+                + rows["bec_subzone"].fillna("").astype(str)
+                + rows["bec_variant"].fillna("").astype(str).replace({"nan": "", "None": ""})
             ).tolist()
             tsa_values = rows["tsa"].astype(str).tolist()
             label_findings.extend(
@@ -199,6 +202,14 @@ class SdmdStore:
                 diagram = load_diagram(root / "diagram.json")
             except SdmdDiagramError as error:
                 raise SdmdApiError(str(error)) from error
+        diagrams: dict[str, SdmdDiagram] = {}
+        diagram_dir = root / "diagrams"
+        if diagram_dir.is_dir():
+            for path in sorted(diagram_dir.glob("*.json")):
+                try:
+                    diagrams[path.stem] = load_diagram(path)
+                except SdmdDiagramError as error:
+                    raise SdmdApiError(f"{path}: {error}") from error
         initial_volume = _load_initial_volume(root, plots)
         return cls(
             root=root,
@@ -209,9 +220,25 @@ class SdmdStore:
             regimes=regimes,
             constraints=constraints,
             diagram=diagram,
+            diagrams=diagrams,
             initial_volume=initial_volume,
             _overrides=_load_overrides(root),
         )
+
+    def diagram_for(self, au_id: str) -> SdmdDiagram | None:
+        """Return the diagram attached to one AU, or the store default.
+
+        Parameters
+        ----------
+        au_id : str
+            The analysis unit.
+
+        Returns
+        -------
+        SdmdDiagram or None
+            The per-AU diagram when present, otherwise the store diagram.
+        """
+        return self.diagrams.get(au_id, self.diagram)
 
     def require_au(self, au_id: str) -> None:
         """Refuse an AU that the plot table does not contain.
@@ -276,7 +303,7 @@ class SdmdStore:
         summary = self._au_summary(au_id)
         summary["constraint_count"] = len(self.constraints_for(au_id))
         summary["regime_count"] = len(available_regimes(self.regimes, au_id))
-        summary["diagram"] = self._diagram_payload()
+        summary["diagram"] = self._diagram_payload(au_id)
         summary["initial_volume"] = self.initial_volume
         gaps: list[str] = []
         if self.trees.empty:
@@ -286,10 +313,11 @@ class SdmdStore:
         points = self._points_for(au_id)
         if len(points) < 3:
             gaps.append("fewer than three SDMD points")
-        if self.diagram is None:
+        diagram = self.diagram_for(au_id)
+        if diagram is None:
             gaps.append("no diagram")
-        elif self.diagram.review.status != "reviewed":
-            gaps.append(f"diagram review status is {self.diagram.review.status}")
+        elif diagram.review.status != "reviewed":
+            gaps.append(f"diagram review status is {diagram.review.status}")
         summary["data_gaps"] = gaps
         return summary
 
@@ -366,12 +394,13 @@ class SdmdStore:
         self.require_au(au_id)
         points = self._points_for(au_id)
         payload = _records(points)
-        if self.diagram is not None:
+        diagram = self.diagram_for(au_id)
+        if diagram is not None:
             for row in payload:
                 tph = float(str(row["tph"]))
                 volume = float(str(row["mean_tree_volume_m3"]))
                 try:
-                    row["placement"] = place_point(self.diagram, tph, volume).to_dict()
+                    row["placement"] = place_point(diagram, tph, volume).to_dict()
                 except SdmdDiagramError as error:
                     row["placement"] = {"error": str(error)}
         coordinates = [
@@ -386,7 +415,7 @@ class SdmdStore:
         return {
             "schema_version": API_SCHEMA_VERSION,
             "au_id": au_id,
-            "diagram": self._diagram_payload(),
+            "diagram": self._diagram_payload(au_id),
             "points": payload,
             "envelope": [list(point) for point in envelope],
         }
@@ -671,30 +700,29 @@ class SdmdStore:
         totals = trees.groupby("species", observed=True)["tph"].sum().sort_values(ascending=False)
         return [str(value) for value in totals.index]
 
-    def _diagram_payload(self) -> dict[str, object] | None:
+    def _diagram_payload(self, au_id: str | None = None) -> dict[str, object] | None:
         """Return the diagram metadata, when one is loaded."""
-        if self.diagram is None:
+        diagram = self.diagram_for(au_id) if au_id is not None else self.diagram
+        if diagram is None:
             return None
         return {
-            "diagram_id": self.diagram.diagram_id,
-            "species_group": self.diagram.species_group,
-            "region": self.diagram.region,
-            "bec_zone": self.diagram.bec_zone,
-            "bec_subzone": self.diagram.bec_subzone,
-            "bec_variant": self.diagram.bec_variant,
-            "site_index": self.diagram.site_index,
-            "review_status": self.diagram.review.status,
-            "reviewer": self.diagram.review.reviewer,
+            "diagram_id": diagram.diagram_id,
+            "species_group": diagram.species_group,
+            "region": diagram.region,
+            "bec_zone": diagram.bec_zone,
+            "bec_subzone": diagram.bec_subzone,
+            "bec_variant": diagram.bec_variant,
+            "site_index": diagram.site_index,
+            "review_status": diagram.review.status,
+            "reviewer": diagram.review.reviewer,
             "source": {
-                "citation": self.diagram.source.citation,
-                "version": self.diagram.source.version,
-                "licence": self.diagram.source.licence,
-                "kind": self.diagram.source.kind,
+                "citation": diagram.source.citation,
+                "version": diagram.source.version,
+                "licence": diagram.source.licence,
+                "kind": diagram.source.kind,
             },
             "cai_band": (
-                [list(point) for point in self.diagram.cai_band]
-                if self.diagram.cai_band is not None
-                else []
+                [list(point) for point in diagram.cai_band] if diagram.cai_band is not None else []
             ),
             "isopleths": [
                 {
@@ -703,7 +731,7 @@ class SdmdStore:
                     "unit": isopleth.unit,
                     "points": [list(point) for point in isopleth.points],
                 }
-                for isopleth in self.diagram.isopleths
+                for isopleth in diagram.isopleths
             ],
         }
 
@@ -785,6 +813,19 @@ def create_sdmd_router(store: SdmdStore | None, *, atlas_dir: Path | None = None
             if not isinstance(review, dict) or not review.get("status"):
                 continue
             atlas[str(raw["diagram_id"])] = raw
+    au_evidence: dict[str, list[dict[str, str]]] = {}
+    evidence_path = Path(atlas_dir) / "diagram_au_evidence.csv" if atlas_dir else None
+    if evidence_path is not None and evidence_path.is_file():
+        evidence = pd.read_csv(evidence_path, dtype=str).fillna("")
+        for row in evidence.to_dict(orient="records"):
+            au_evidence.setdefault(str(row["diagram_id"]), []).append(
+                {
+                    "au_id": str(row["au_id"]),
+                    "origin": str(row["evidence_origin"]),
+                    "status": str(row["evidence_status"]),
+                    "note": str(row["note"]),
+                }
+            )
 
     @router.get("/regions")
     def regions() -> dict[str, object]:
@@ -834,6 +875,7 @@ def create_sdmd_router(store: SdmdStore | None, *, atlas_dir: Path | None = None
                     "source": source,
                     "curve_count": len(isopleths) if isinstance(isopleths, list) else 0,
                     "has_cai_band": bool(raw.get("cai_band")),
+                    "au_evidence": au_evidence.get(diagram_id, []),
                 }
             )
         return {
@@ -1057,7 +1099,7 @@ def _read_csv(root: Path, name: str) -> pd.DataFrame:
     path = root / f"{name}.csv"
     if not path.is_file():
         raise SdmdApiError(f"missing SDMD table {path}")
-    return pd.read_csv(path)
+    return pd.read_csv(path, dtype={"bec_variant": "string", "tsa": "string"})
 
 
 def _constraint_items(payload: object) -> list[Mapping[str, object]]:
