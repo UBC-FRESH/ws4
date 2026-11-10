@@ -38,6 +38,8 @@ from shapely import transform as shapely_transform
 from shapely.geometry import box, shape
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import unary_union
+
+_OVERVIEW_ZOOM = float(os.environ.get("WS4_OVERVIEW_ZOOM", "7"))
 from shapely.strtree import STRtree
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.responses import Response
@@ -2442,7 +2444,7 @@ def create_app(
                 requested = _bbox_to_source(requested, source_crs)
             features = [feature for feature in features if _intersects(requested, feature)]
         overview_mode: str | None = None
-        if zoom is not None and zoom < 10:
+        if zoom is not None and zoom < _OVERVIEW_ZOOM:
             for feature in features:
                 bounds = _feature_bounds(feature)
                 if bounds is None:
@@ -2475,7 +2477,7 @@ def create_app(
             "returned_features": len(features),
             "total_treated": total_treated,
             "total_untreated": total_features - total_treated,
-            "overview": bool(zoom is not None and zoom < 10),
+            "overview": bool(zoom is not None and zoom < _OVERVIEW_ZOOM),
             "overview_mode": overview_mode,
             "patch_classes": patch_classes,
             "compartment_classes": compartment_classes,
@@ -2656,7 +2658,7 @@ def create_app(
                 media_type="application/vnd.mapbox-vector-tile",
                 headers={"Cache-Control": "public, max-age=3600", "X-WS4-Tile-Cache": "disk"},
             )
-        overview = z < 8 and overview_path is not None
+        overview = z < _OVERVIEW_ZOOM and overview_path is not None
         entry_a = cached_geometry(run, year, "treatments", period_start, None, overview=overview)
         entry_b = cached_geometry(
             against, year, "treatments", period_start, None, overview=overview
@@ -2787,7 +2789,7 @@ def create_app(
             layer,
             period_start,
             account,
-            overview=z < 8 and overview_path is not None,
+            overview=z < _OVERVIEW_ZOOM and overview_path is not None,
         )
         tile = mercantile.Tile(x, y, z)
         mercator = mercantile.xy_bounds(tile)
@@ -2947,6 +2949,7 @@ def create_app(
                 "maximum": target.maximum,
                 "min_weight": target.min_weight,
                 "max_weight": target.max_weight,
+                "shape": target.shape,
                 "normalization": target.normalization,
                 "priority": target.priority,
                 "kind": target_kind(target),
@@ -3015,19 +3018,30 @@ def create_app(
         directory = run_dir(run)
         if targets_path is None or not targets_path.is_file():
             return {"periods": [], "accounts": []}
-        values = read_csv(directory, "account_values.csv")
-        years = sorted(
-            {
-                int(float(str(value)))
-                for value in values["offset"].tolist()
-                if int(float(str(value))) >= 0
-            }
-        )
+        targets = load_targets(targets_path)
+        try:
+            values = read_csv(directory, "account_values.csv")
+        except HTTPException as exc:
+            if exc.status_code != 404:
+                raise
+            horizon = max((target.year for target in targets), default=0)
+            years = list(range(0, horizon)) if horizon else []
+        else:
+            years = sorted(
+                {
+                    int(float(str(value)))
+                    for value in values["offset"].tolist()
+                    if int(float(str(value))) >= 0
+                }
+            )
         width = _run_period_width(targets_path)
         periods = _run_periods(years, width)
-        targets = load_targets(targets_path)
         accounts: dict[str, dict[str, Any]] = {}
         for target_index, target in enumerate(targets):
+            if target.flow:
+                # A flow target's -1/1 bounds are percent shape bands, not level bounds.
+                # Do not paint them onto the level chart as a max of 1 m3.
+                continue
             entry = accounts.setdefault(
                 target.account,
                 {
