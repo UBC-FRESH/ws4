@@ -54,12 +54,22 @@ class ExpressionError(ValueError):
 
 
 class CurveRef(str):
-    """A curve reference: a name produced by ``curveId`` or ``attribute``.
+    """A curve reference with an optional constant scale and offset.
 
-    It behaves as a string, so it still concatenates in a label expression, but
-    arithmetic can tell it apart from a data value: a curve scaled or offset by a
-    constant stays that curve.
+    It behaves as a string, so it still concatenates in a label expression.  A
+    product expression such as ``curveId(Base) * 0.42`` must preserve the 0.42
+    scale; a feature expression that uses a curve as a lookup key may still be
+    resolved to the base curve by the compiler.
     """
+
+    scale: float
+    offset: float
+
+    def __new__(cls, value: str, scale: float = 1.0, offset: float = 0.0) -> "CurveRef":
+        obj = str.__new__(cls, value)
+        obj.scale = float(scale)
+        obj.offset = float(offset)
+        return obj
 
 
 @dataclass(frozen=True)
@@ -386,23 +396,34 @@ def _evaluate(
 def _arith(op: str, left: Any, right: Any) -> Any:
     """Evaluate an arithmetic or string-concatenation operator.
 
-    ``+`` concatenates two strings (``'a' + 'b'``). When exactly one operand is a
-    :class:`CurveRef` — a curve reference such as the result of ``curveId('Yield')`` —
-    the curve is kept through arithmetic: a curve scaled or offset by a constant is
-    still that curve for matrix purposes, so ``curveId('Yield') * 55 + 2963`` resolves
-    to the ``Yield`` curve.
+    A :class:`CurveRef` keeps its curve identity and carries a constant scale or
+    offset.  The compiler decides whether to materialize that scale: product
+    grade expressions need it, while some feature expressions only use the curve
+    as a lookup key.
     """
     if op == "+":
         if isinstance(left, CurveRef) and not isinstance(right, CurveRef):
-            return left
+            return CurveRef(str(left), left.scale, left.offset + _as_number(right))
         if isinstance(right, CurveRef) and not isinstance(left, CurveRef):
-            return right
+            return CurveRef(str(right), right.scale, right.offset + _as_number(left))
         if isinstance(left, str) or isinstance(right, str):
             return _canonical(left) + _canonical(right)
         return _as_number(left) + _as_number(right)
-    if isinstance(left, CurveRef):
+    if isinstance(left, CurveRef) and isinstance(right, CurveRef):
         return left
+    if isinstance(left, CurveRef):
+        number = _as_number(right)
+        if op == "-":
+            return CurveRef(str(left), left.scale, left.offset - number)
+        if op == "*":
+            return CurveRef(str(left), left.scale * number, left.offset)
+        return CurveRef(str(left), left.scale / number, left.offset)
     if isinstance(right, CurveRef):
+        number = _as_number(left)
+        if op == "*":
+            return CurveRef(str(right), right.scale * number, right.offset)
+        if op == "/":
+            return CurveRef(str(right), right.scale, right.offset)
         return right
     if op == "-":
         return _as_number(left) - _as_number(right)

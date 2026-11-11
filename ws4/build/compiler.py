@@ -10,11 +10,11 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import TypedDict
+from typing import Any, TypedDict
 
 import pandas as pd
 
-from ..io.expressions import ExpressionError, evaluate_value
+from ..io.expressions import CurveRef, ExpressionError, evaluate_value
 from ..io.forest_model_xml import Attribute, Recipe, Retention, parse_recipe
 from ..io.fragments import read_fragments
 from ..model.checks import unique_product_rows
@@ -144,20 +144,20 @@ def _expression_curve(
     kind: str,
     attributes: dict[str, str] | None = None,
     treatment: str = "",
-) -> str | None:
-    """Evaluate an attribute's curve expression to a curve name or a number string.
+) -> Any:
+    """Evaluate an attribute's curve expression to a curve reference or value.
 
     ``%f`` / ``%m`` / ``%au`` / ``%s`` tokens are expanded first, and
     ``attribute('label')`` resolves against ``attributes`` (the labels already emitted
-    for this stratum). The result is a curve name, a number, or None when the
-    expression cannot be evaluated.
+    for this stratum). The result may be a :class:`CurveRef` carrying a scale/offset,
+    a curve name, a number, or None when the expression cannot be evaluated.
     """
     row = dict(zip(variables, key, strict=True))
     if treatment:
         row["treatment"] = treatment
     text = _expand_tokens(expression, row, kind, recipe.constants)
     try:
-        return str(evaluate_value(text, row, recipe.constants, attributes))
+        return evaluate_value(text, row, recipe.constants, attributes)
     except ExpressionError:
         return None
 
@@ -322,22 +322,22 @@ def build_canonical_dataset(xml_path: Path, fragments_path: Path, out_dir: Path)
         for name, points in recipe.curves.items()
         for x, y in points
     ]
-    scaled_ids: dict[tuple[str, float], int] = {}
+    scaled_ids: dict[tuple[str, float, float], int] = {}
     constant_ids: dict[float, int] = {}
     next_curve = [len(curve_ids) + 1]
 
-    def curve_for(base_name: str, factor: float) -> int:
-        """Return a base curve's id, or a scaled copy when the factor is not 1."""
-        if factor == 1.0:
+    def curve_for(base_name: str, factor: float, offset: float = 0.0) -> int:
+        """Return a base curve's id, or a scaled/offset copy when needed."""
+        if factor == 1.0 and offset == 0.0:
             return curve_ids[base_name]
-        key = (base_name, round(factor, 6))
+        key = (base_name, round(factor, 6), round(offset, 6))
         if key in scaled_ids:
             return scaled_ids[key]
         curve_id = next_curve[0]
         next_curve[0] += 1
         scaled_ids[key] = curve_id
         for x, y in recipe.curves[base_name]:
-            curve_rows.append({"curve_id": curve_id, "x": x, "y": y * factor})
+            curve_rows.append({"curve_id": curve_id, "x": x, "y": y * factor + offset})
         return curve_id
 
     def constant_curve(value: float) -> int:
@@ -376,6 +376,13 @@ def build_canonical_dataset(xml_path: Path, fragments_path: Path, out_dir: Path)
             recipe, variables, key, attribute.expression, kind, attributes, treatment
         )
         if result is None:
+            return None, None
+        if isinstance(result, CurveRef):
+            name = str(result)
+            if name in curve_ids:
+                scale = result.scale if kind == "product" else 1.0
+                offset = result.offset if kind == "product" else 0.0
+                return curve_for(name, factor * scale, offset), name
             return None, None
         if result in curve_ids:
             return curve_for(result, factor), result
