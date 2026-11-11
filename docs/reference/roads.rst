@@ -81,6 +81,10 @@ value into another, scaled by a factor. ``resolve_account_values`` combines the 
 values with the route account values and applies the duplicates, so the resulting accounts (for
 example ``route.Total.haul``) can be targeted by the optimizer.
 
+A segment table may carry a ``risk`` column. A ``risk`` route account charges that score
+once per destination and period a segment is used; it is a screening account for road-closure
+or hydrology trade-offs, not a monetary cost.
+
 A **route configuration** file (YAML) names the route tables, an optional eligibility table,
 an optional unutilized account, the route accounts, and the duplicate accounts. The ``vertices``
 table is optional as a configuration key: when it is omitted, ``vertices.csv`` beside the
@@ -98,8 +102,10 @@ configuration is used if it exists, and it supplies the used-road geometry when 
    route_accounts:
      - {destination: destination.MILL1, kind: haul, account: route.Mill1.haul}
      - {destination: destination.MILL1, kind: volume, account: product.Mill1.Yield}
+     - {destination: destination.MILL1, kind: risk, account: route.Mill1.risk}
    duplicate_accounts:
      - {master: route.Mill1.haul, target: route.Total.haul}
+     - {master: route.Mill1.risk, target: route.Total.risk}
 
 Load it with ``load_route_config`` and pass the model, route accounts, and duplicate accounts to
 the simulator or the optimizer (``OptimizeConfig.route_config_path`` or ``--route-config`` on the

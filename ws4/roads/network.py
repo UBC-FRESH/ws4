@@ -53,6 +53,8 @@ class Segment:
         The cost to build this segment, charged once when it is first used.
     maintain_cost : float
         The maintenance cost, charged each period the segment is used.
+    risk : float
+        A hydrology or road-closure risk score, charged once per period the segment is used.
     """
 
     segment_id: int
@@ -62,6 +64,7 @@ class Segment:
     haul_cost: float
     build_cost: float
     maintain_cost: float
+    risk: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -98,6 +101,8 @@ class Route:
         The total build cost of the segments along the route.
     maintain_cost : float
         The total maintenance cost of the segments along the route.
+    risk : float
+        The total risk score of the segments along the route.
     """
 
     destination: str
@@ -106,6 +111,7 @@ class Route:
     haul_cost: float
     build_cost: float
     maintain_cost: float
+    risk: float = 0.0
 
 
 def _as_int(value: object) -> int:
@@ -291,6 +297,7 @@ class RouteNetwork:
                     haul_cost=_as_float(_get(row, "haul_cost", "cost", "HAUL", default=0.0)),
                     build_cost=_as_float(_get(row, "build_cost", "BUILD", default=0.0)),
                     maintain_cost=_as_float(_get(row, "maintain_cost", "MAINTAIN", default=0.0)),
+                    risk=_as_float(_get(row, "risk", "RISK", default=0.0)),
                 )
             )
         built_destinations: list[Destination] = []
@@ -484,6 +491,7 @@ class RouteNetwork:
             haul_cost=sum(segment.haul_cost for segment in chosen),
             build_cost=sum(segment.build_cost for segment in chosen),
             maintain_cost=sum(segment.maintain_cost for segment in chosen),
+            risk=sum(segment.risk for segment in chosen),
         )
 
     def route_length(

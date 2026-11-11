@@ -253,7 +253,7 @@ class RouteAccount:
     ----------
     destination : str
         The destination the account tracks.
-    kind : {"haul", "build", "maintain", "volume"}
+    kind : {"haul", "build", "maintain", "risk", "volume"}
         The route value to sum: a cost, or the product volume.
     account : str
         The name to add the value into.
@@ -720,6 +720,7 @@ class _SegmentState:
     built_length: float = 0.0
     build_expense: float = 0.0
     maintain_expense: float = 0.0
+    risk_exposure: float = 0.0
 
     @property
     def used(self) -> bool:
@@ -779,6 +780,7 @@ class RouteCostLedger:
         self._year_volume: dict[int, float] = {}
         self._dest_totals: dict[tuple[int, str], dict[str, float]] = {}
         self._flows: dict[tuple[int, str, tuple[int, ...]], list[float]] = {}
+        self._risk_charged: set[tuple[int, str, int]] = set()
         # the volume per destination and product, so an account can name the product it tracks
         self._product_volume: dict[tuple[int, str, str], float] = {}
         # the volume-weighted distance per destination per year, which the report needs per mill
@@ -859,6 +861,7 @@ class RouteCostLedger:
             if segment_id not in self._built:
                 self._built.add(segment_id)
                 totals["build"] += self._by_id[segment_id].build_cost
+            self._charge_risk(year, destination, segment_id)
 
     def _flush(self) -> None:
         """Fold the aggregated route flows into the per-segment tables.
@@ -906,7 +909,24 @@ class RouteCostLedger:
                 if is_new:
                     per_dest.built_length += segment.length_m
                     per_dest.build_expense += segment.build_cost
+                self._charge_risk(year, destination, segment_id)
         self._flows.clear()
+
+    def _charge_risk(self, year: int, destination: str, segment_id: int) -> None:
+        """Charge one segment's risk to a destination once per period."""
+        key = (year, destination, segment_id)
+        if key in self._risk_charged:
+            return
+        self._risk_charged.add(key)
+        totals = self._dest_totals.setdefault(
+            (year, destination), {"haul": 0.0, "build": 0.0, "maintain": 0.0, "volume": 0.0}
+        )
+        totals["risk"] = totals.get("risk", 0.0) + self._by_id[segment_id].risk
+        if self.collect:
+            state = self._by_destination.setdefault(
+                (year, destination, segment_id), _SegmentState()
+            )
+            state.risk_exposure += self._by_id[segment_id].risk
 
     def _charge_maintenance(self) -> None:
         """Charge each used segment's maintenance once per period, from the traffic on it.

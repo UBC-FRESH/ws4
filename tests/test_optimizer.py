@@ -399,6 +399,47 @@ def test_the_optimizer_resolves_route_accounts(tmp_path: Path) -> None:
     assert (values["account"] == "route.Total.haul").any()
 
 
+def test_route_risk_account_charges_a_segment_once_per_period(tmp_path: Path) -> None:
+    """A risk account sums used-segment risk once per destination and period."""
+    dataset, _targets = _compile(tmp_path)
+    (tmp_path / "segments.csv").write_text(
+        "SEGMENT,FNODE,TNODE,LENGTH,HAUL,RISK\n1,1,2,100.0,10.0,0.5\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "destinations.csv").write_text(
+        "NODE,ACCOUNT\n2,destination.MILL1\n", encoding="utf-8"
+    )
+    (tmp_path / "linkages.csv").write_text("BLOCK,NODE\n1,1\n2,1\n", encoding="utf-8")
+    (tmp_path / "route.yaml").write_text(
+        "route:\n"
+        "  segments: segments.csv\n"
+        "  destinations: destinations.csv\n"
+        "  linkages: linkages.csv\n"
+        "route_accounts:\n"
+        "  - {destination: destination.MILL1, kind: risk, account: route.Mill1.risk}\n"
+        "duplicate_accounts:\n"
+        "  - {master: route.Mill1.risk, target: route.Total.risk}\n",
+        encoding="utf-8",
+    )
+    targets = tmp_path / "risk-targets.yaml"
+    targets.write_text(
+        "targets:\n  - account: route.Total.risk\n    period: 1\n    minimum: 0\n",
+        encoding="utf-8",
+    )
+    cfg = OptimizeConfig(
+        years=1,
+        iterations=1,
+        seed=1,
+        warm_start=True,
+        targets_path=str(targets),
+        route_config_path=str(tmp_path / "route.yaml"),
+    )
+    Optimizer.from_dataset(dataset, cfg).run(tmp_path / "risk-run")
+    values = pd.read_csv(tmp_path / "risk-run" / "account_values.csv")
+    assert values.loc[values["account"] == "route.Mill1.risk", "value"].sum() == pytest.approx(0.5)
+    assert values.loc[values["account"] == "route.Total.risk", "value"].sum() == pytest.approx(0.5)
+
+
 def test_incremental_route_accounts_match_the_full_simulation(tmp_path: Path) -> None:
     """Cached route events agree with a full simulation, including build and maintenance.
 
