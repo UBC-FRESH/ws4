@@ -409,14 +409,22 @@ def metrics_from_run(run_dir: Path, names: Sequence[str]) -> dict[str, float]:
     dict of str to float
         The value per requested metric.
     """
-    frames: list[pd.DataFrame] = []
-    for filename in ("account_values.csv", "product_values.csv"):
-        path = Path(run_dir) / filename
-        if path.is_file():
-            frames.append(pd.read_csv(path))
-    if not frames:
+    account_path = Path(run_dir) / "account_values.csv"
+    product_path = Path(run_dir) / "product_values.csv"
+    account_frame = pd.read_csv(account_path) if account_path.is_file() else None
+    product_frame = pd.read_csv(product_path) if product_path.is_file() else None
+    if account_frame is None and product_frame is None:
         raise ValueError("the run has no account_values.csv or product_values.csv")
-    frame = pd.concat(frames, ignore_index=True) if len(frames) > 1 else frames[0]
+    if account_frame is None:
+        frame = product_frame
+    elif product_frame is None:
+        frame = account_frame
+    else:
+        # product_values.csv repeats product accounts that account_values.csv already
+        # resolved; keep one copy so a horizon sum is not doubled.
+        existing = set(account_frame["account"].astype(str).unique())
+        extra = product_frame[~product_frame["account"].astype(str).isin(existing)]
+        frame = pd.concat([account_frame, extra], ignore_index=True)
     return metrics_from_accounts(frame, names)
 
 

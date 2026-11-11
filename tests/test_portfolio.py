@@ -167,6 +167,17 @@ def test_metrics_from_run_reads_accounts_and_products(tmp_path: Path) -> None:
     }
 
 
+def test_metrics_from_run_does_not_double_count_product_accounts(tmp_path: Path) -> None:
+    """A product account present in both tables is counted once."""
+    pd.DataFrame([{"offset": 0, "account": "product.Volume", "value": 20.0}]).to_csv(
+        tmp_path / "account_values.csv", index=False
+    )
+    pd.DataFrame([{"offset": 0, "account": "product.Volume", "value": 20.0}]).to_csv(
+        tmp_path / "product_values.csv", index=False
+    )
+    assert metrics_from_run(tmp_path, ["product.Volume@sum"]) == {"product.Volume@sum": 20.0}
+
+
 def test_parse_directions_defaults_to_max_and_adds_objective() -> None:
     """Unnamed metrics maximize; objective always minimizes."""
     assert parse_directions(None, ["a", "b"]) == {
