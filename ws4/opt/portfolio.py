@@ -556,6 +556,7 @@ def run_portfolio(
     sample_seed: int = 1,
     workers: int = 1,
     initial_schedule: Path | None = None,
+    route_config_path: Path | None = None,
     runner_factory: Callable[[Path, OptimizeConfig], Runner] | None = None,
 ) -> dict[str, Any]:
     """Run the portfolio and write its members, front, and reports.
@@ -601,6 +602,9 @@ def run_portfolio(
     initial_schedule : Path or None, optional
         A schedule used as the starting point for every member. Without it, a search
         from an empty schedule can fail flow targets that need a primed account.
+    route_config_path : Path or None, optional
+        Route model and route accounts for the member evaluations. When set, route
+        accounts and duplicates are resolved into the realized metrics.
     runner_factory : callable or None, optional
         Builds a runner from the dataset and a configuration. Defaults to
         :meth:`Optimizer.from_dataset`; tests substitute a fake. With more than one
@@ -665,6 +669,9 @@ def run_portfolio(
                         metaheuristic=metaheuristic,
                         seed=seed,
                         initial_schedule_path=str(initial_schedule) if initial_schedule else "",
+                        route_config_path=str(route_config_path)
+                        if route_config_path is not None
+                        else "",
                     ),
                 )
             )

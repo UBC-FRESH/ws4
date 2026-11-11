@@ -460,7 +460,12 @@ a grid of target-weight factors. Every member keeps its objective and realized m
      --vary "product.Yield.managed.Conif=0.5,1,2;feature.Old=1,2" \
      --metrics product.Yield.managed.Conif,feature.Old \
      --directions "product.Yield.managed.Conif=max;feature.Old=max" \
-     --seeds 1,2,3 --iterations 500 --years 50
+     --seeds 1,2,3 --iterations 500 --years 50 \
+     --route-config route_road_budget.yaml
+
+When ``--route-config`` is set, the route model and accounts are loaded for every
+member, so route metrics such as ``route.Total.road`` and ``route.Total.haul`` can
+be declared on the front.
 
 A five- to seven-target scan can exceed a useful run count. Keep ``--mode grid`` for
 an exact Cartesian product, or use ``--mode random`` with ``--max-members`` and
