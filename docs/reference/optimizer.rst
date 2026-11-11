@@ -376,6 +376,19 @@ tolerance and the optimizer reports no spatial violations.
 
 The optional ``--flow ndy|even`` adds the matching flow target to every probe; the report
 keeps floor feasibility and flow feasibility separate and records the worst period change.
+
+A probe can also be capped by a route or level account. Pass ``--route-config`` to load the route
+model, then ``--budget-account route.Total.build`` and ``--budget-limit`` to add a high-weight
+per-period maximum and treat any realized value above the limit as infeasible. This is the
+epsilon-constraint pattern used for road-budget opportunity-cost curves:
+
+.. code-block:: bash
+
+   python scripts/max_flow.py      --dataset build/compiled --targets targets.yaml      --account product.yield.managed.total --out runtime/road-budget      --route-config route_road_budget.yaml      --budget-account route.Total.road --budget-limit 2500000      --flow even --flow-tolerance 5
+
+The budget is a soft target with a high weight inside the search, but probe feasibility is checked
+against the realized account value, so a probe that exceeds the limit is rejected and the binary
+search lowers the volume floor.
 The high bound is an additive envelope: for each block, the best candidate contribution per period,
 summed over blocks. It is an upper bound, not a schedule. The **advisory ceiling** is the highest
 level a finite probe verified; the output contains ``max_flow.json``, ``max_flow.md``,

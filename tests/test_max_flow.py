@@ -125,12 +125,18 @@ def test_main_wires_the_arguments(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
             "100",
             "--probes",
             "2",
+            "--budget-account",
+            "route.Total.build",
+            "--budget-limit",
+            "1000",
         ]
     )
     assert code == 0
     assert captured["account"] == "product.volume"
     assert captured["high"] == 100.0
     assert captured["probes"] == 2
+    assert captured["budget_account"] == "route.Total.build"
+    assert captured["budget_limit"] == 1000.0
 
 
 def test_zero_high_bound_writes_an_empty_schedule(tmp_path: Path) -> None:
@@ -155,6 +161,36 @@ def test_zero_high_bound_writes_an_empty_schedule(tmp_path: Path) -> None:
     assert report["feasible"] is False
     assert (tmp_path / "flow" / "best-schedule.csv").read_text(encoding="utf-8") == (
         "block_id,treatment,offset\n"
+    )
+
+
+def test_max_flow_checks_a_budget_account(tmp_path: Path) -> None:
+    """A budget account is written as a per-period maximum and checked in the probe."""
+    dataset = build_canonical_dataset(
+        _FIXTURE / "recipe.xml", _FIXTURE / "fragments.csv", tmp_path / "compiled"
+    )
+    targets = tmp_path / "targets.yaml"
+    targets.write_text("targets: []\n", encoding="utf-8")
+    report = run_max_flow(
+        dataset=dataset,
+        targets=targets,
+        account="feature.Volume",
+        out_dir=tmp_path / "flow",
+        years=1,
+        period_width=1,
+        iterations=2,
+        probes=1,
+        high=100.0,
+        budget_account="feature.Old",
+        budget_limit=10.0,
+    )
+    assert report["budget_account"] == "feature.Old"
+    assert report["budget_limit"] == 10.0
+    assert "budget_feasible" in report["probes"][0]
+    assert "budget_value" in report["probes"][0]
+    probe_targets = load_targets(tmp_path / "flow" / "probes" / "probe-000" / "targets.yaml")
+    assert any(
+        target.account == "feature.Old" and target.maximum == 10.0 for target in probe_targets
     )
 
 

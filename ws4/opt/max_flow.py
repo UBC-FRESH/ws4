@@ -62,6 +62,8 @@ class Probe:
     flow_feasible: bool
     worst_change: float | None
     run_dir: str
+    budget_feasible: bool = True
+    budget_value: float | None = None
     error: str = ""
 
     def as_dict(self) -> dict[str, object]:
@@ -82,6 +84,8 @@ class Probe:
             "floor_feasible": self.floor_feasible,
             "flow_feasible": self.flow_feasible,
             "worst_change": None if self.worst_change is None else round(self.worst_change, 6),
+            "budget_feasible": self.budget_feasible,
+            "budget_value": None if self.budget_value is None else round(self.budget_value, 6),
             "run_dir": self.run_dir,
             "error": self.error,
         }
@@ -245,10 +249,16 @@ def _probe_targets(
     flow: str = "",
     flow_tolerance: float = 0.0,
     flow_reference_period: int | None = None,
+    budget_account: str | None = None,
+    budget_limit: float | None = None,
+    budget_weight: float = 1_000_000.0,
 ) -> Path:
     """Write a target file with the flow floor and the other targets preserved."""
     periods = years // period_width
-    others = [target for target in base_targets if target.account != account]
+    replaced = {account}
+    if budget_account:
+        replaced.add(budget_account)
+    others = [target for target in base_targets if target.account not in replaced]
     floors = [
         Target(
             account=account,
@@ -276,7 +286,19 @@ def _probe_targets(
                 flow_reference_period=flow_reference_period,
             )
         )
-    return write_targets(path, [*others, *floors, *flow_targets])
+    budget_targets: list[Target] = []
+    if budget_account and budget_limit is not None:
+        budget_targets = [
+            Target(
+                account=budget_account,
+                period=period,
+                period_width=period_width,
+                maximum=budget_limit,
+                max_weight=budget_weight,
+            )
+            for period in range(1, periods + 1)
+        ]
+    return write_targets(path, [*others, *floors, *flow_targets, *budget_targets])
 
 
 def run_max_flow(
@@ -304,6 +326,11 @@ def run_max_flow(
     flow_tolerance: float = 0.0,
     flow_reference_period: int | None = None,
     initial_schedule: Path | None = None,
+    route_config_path: Path | None = None,
+    budget_account: str | None = None,
+    budget_limit: float | None = None,
+    budget_tolerance: float = 0.0,
+    budget_weight: float = 1_000_000.0,
 ) -> dict[str, Any]:
     """Binary-search the highest feasible constant flow floor.
 
@@ -378,10 +405,25 @@ def run_max_flow(
         raise ValueError("flow must be empty, ndy, or even")
     if flow_tolerance < 0.0:
         raise ValueError("flow_tolerance must be zero or positive")
+    if (budget_account is None) != (budget_limit is None):
+        raise ValueError("budget_account and budget_limit must be provided together")
+    if budget_limit is not None and budget_limit < 0.0:
+        raise ValueError("budget_limit must be zero or positive")
+    if budget_tolerance < 0.0:
+        raise ValueError("budget_tolerance must be zero or positive")
+    if budget_account is not None and budget_account == account:
+        raise ValueError("budget_account must differ from the flow account")
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     base_targets = load_targets(targets)
-    optimizer = Optimizer.from_dataset(dataset, OptimizeConfig(years=years, threads=threads))
+    optimizer = Optimizer.from_dataset(
+        dataset,
+        OptimizeConfig(
+            years=years,
+            threads=threads,
+            route_config_path=str(route_config_path) if route_config_path else "",
+        ),
+    )
     initial_high = (
         float(high) if high is not None else high_bound(optimizer, account, years, period_width)
     )
@@ -408,6 +450,9 @@ def run_max_flow(
             flow,
             flow_tolerance,
             flow_reference_period,
+            budget_account,
+            budget_limit,
+            budget_weight,
         )
         config = OptimizeConfig(
             targets_path=str(target_path),
@@ -423,6 +468,7 @@ def run_max_flow(
             min_core_area_ha=min_core_area_ha,
             constraint_strategy=constraint_strategy,
             initial_schedule_path=str(initial_schedule) if initial_schedule is not None else "",
+            route_config_path=str(route_config_path) if route_config_path else "",
         )
         last_config = config
         try:
@@ -435,8 +481,25 @@ def run_max_flow(
                 if flow
                 else (True, None)
             )
+            budget_values = (
+                period_values(frame, budget_account, years, period_width)
+                if budget_account is not None
+                else {}
+            )
+            budget_value = max(budget_values.values()) if budget_values else None
+            budget_feasible = (
+                all(
+                    value <= float(budget_limit) * (1.0 + budget_tolerance)
+                    for value in budget_values.values()
+                )
+                if budget_account is not None and budget_limit is not None
+                else True
+            )
             feasible = (
-                bool(summary.get("constraint_feasible", True)) and floor_feasible and flow_feasible
+                bool(summary.get("constraint_feasible", True))
+                and floor_feasible
+                and flow_feasible
+                and budget_feasible
             )
             record = Probe(
                 level=level,
@@ -446,6 +509,8 @@ def run_max_flow(
                 floor_feasible=floor_feasible,
                 flow_feasible=flow_feasible,
                 worst_change=worst_change,
+                budget_feasible=budget_feasible,
+                budget_value=budget_value,
                 run_dir=str(probe_dir / "run"),
             )
         except Exception as error:
@@ -457,6 +522,8 @@ def run_max_flow(
                 floor_feasible=False,
                 flow_feasible=False,
                 worst_change=None,
+                budget_feasible=False,
+                budget_value=None,
                 run_dir=str(probe_dir / "run"),
                 error=str(error),
             )
@@ -489,6 +556,10 @@ def run_max_flow(
         "flow_tolerance": flow_tolerance,
         "flow_reference_period": flow_reference_period,
         "initial_schedule": str(initial_schedule) if initial_schedule is not None else None,
+        "route_config": str(route_config_path) if route_config_path is not None else None,
+        "budget_account": budget_account,
+        "budget_limit": budget_limit,
+        "budget_tolerance": budget_tolerance,
         "tolerance": tolerance,
         "high_bound": initial_high,
         "ceiling": low,
@@ -531,12 +602,18 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         f"- Constraint strategy: {report['constraint_strategy']} · floor tolerance: "
         f"{report['tolerance']:.1%} · flow: {report['flow'] or 'none'} "
         f"(±{report['flow_tolerance']:.3g}%)",
+        f"- Budget: {report.get('budget_account') or 'none'}"
+        + (
+            f" <= {report['budget_limit']:.6g} per period"
+            if report.get("budget_limit") is not None
+            else ""
+        ),
         f"- Additive high bound: {report['high_bound']:.6g}",
         f"- **Advisory ceiling: {report['ceiling']:.6g}**",
         f"- Best schedule: `{report['best_schedule']}`",
         "",
-        "| Probe | Level | Floor | Flow | Worst change | Objective | Per-period values |",
-        "| ---: | ---: | --- | --- | ---: | ---: | --- |",
+        "| Probe | Level | Floor | Flow | Budget | Worst change | Objective | Per-period values |",
+        "| ---: | ---: | --- | --- | --- | ---: | ---: | --- |",
     ]
     for index, probe in enumerate(report.get("probes", [])):
         values = ", ".join(
@@ -546,7 +623,8 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         worst = "" if probe["worst_change"] is None else f"{probe['worst_change']:.6g}"
         lines.append(
             f"| {index} | {probe['level']:.6g} | {probe['floor_feasible']} | "
-            f"{probe['flow_feasible']} | {worst} | {objective} | {values} |"
+            f"{probe['flow_feasible']} | {probe.get('budget_feasible')} | {worst} | "
+            f"{objective} | {values} |"
         )
     lines.extend(
         [

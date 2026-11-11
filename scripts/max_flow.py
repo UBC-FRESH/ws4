@@ -80,6 +80,35 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Primed schedule CSV used to seed every probe",
     )
+    parser.add_argument(
+        "--route-config",
+        type=Path,
+        default=None,
+        help="Optional route model and route accounts (YAML)",
+    )
+    parser.add_argument(
+        "--budget-account",
+        default=None,
+        help="Optional route/level account to cap, for example route.Total.build",
+    )
+    parser.add_argument(
+        "--budget-limit",
+        type=float,
+        default=None,
+        help="Maximum budget-account value per period",
+    )
+    parser.add_argument(
+        "--budget-tolerance",
+        type=float,
+        default=0.0,
+        help="Allowed fractional exceedance of the budget limit",
+    )
+    parser.add_argument(
+        "--budget-weight",
+        type=float,
+        default=1_000_000.0,
+        help="Penalty weight on the budget target",
+    )
     args = parser.parse_args(argv)
     report = run_max_flow(
         dataset=args.dataset,
@@ -105,6 +134,11 @@ def main(argv: list[str] | None = None) -> int:
         flow_tolerance=args.flow_tolerance,
         flow_reference_period=args.flow_reference_period,
         initial_schedule=args.initial_schedule,
+        route_config_path=args.route_config,
+        budget_account=args.budget_account,
+        budget_limit=args.budget_limit,
+        budget_tolerance=args.budget_tolerance,
+        budget_weight=args.budget_weight,
     )
     print(str(report["markdown"]))
     print(
