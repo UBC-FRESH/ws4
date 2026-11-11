@@ -10,6 +10,7 @@ from ws4.carbon.libcbm import (
     CarbonEngineError,
     CarbonRun,
     CbmDefaultsReference,
+    _mass_to_tonnes,
     build_sit_config,
     carbon_accounts,
     check_cbm_defaults,
@@ -103,6 +104,23 @@ def _run() -> CarbonRun:
             path=Path("cbm_defaults.db"), version="1.2.9300.391", sha256="b" * 64
         ),
     )
+
+
+def test_mass_to_tonnes_converts_carbon_but_not_area() -> None:
+    """LibCBM mass is converted to tonnes while inventory area keys stay in ha."""
+    frame = pd.DataFrame(
+        {
+            "timestep": [0],
+            "identifier": [1],
+            "Input": [2.0],
+            "SoftwoodMerch": [1000.0],
+            "Products": [1.0],
+        }
+    )
+    result = _mass_to_tonnes(frame)
+    assert result.loc[0, "Input"] == 2.0
+    assert result.loc[0, "SoftwoodMerch"] == 1.0
+    assert result.loc[0, "Products"] == 0.001
 
 
 def test_build_sit_config_maps_species_and_disturbances() -> None:

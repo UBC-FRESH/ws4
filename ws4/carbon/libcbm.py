@@ -97,6 +97,12 @@ PRODUCTION_FLUXES: tuple[str, ...] = (
 
 CO2_PER_CARBON = 44.0 / 12.0
 
+# LibCBM 2.10 returns pool and flux mass in kilograms while its public
+# docstrings and the package manifest describe tonnes. Convert once at the
+# engine boundary so every downstream account is in the declared unit.
+LIBCBM_MASS_KG_TO_T = 0.001
+_MASS_KEY_COLUMNS = frozenset({"timestep", "identifier", "Input", "area"})
+
 
 @dataclass(frozen=True)
 class CbmDefaultsReference:
@@ -514,13 +520,24 @@ def run_libcbm_tables(
         output.classifiers.to_pandas() if output.classifiers is not None else pd.DataFrame()
     )
     return CarbonRun(
-        pools=output.pools.to_pandas(),
-        flux=output.flux.to_pandas(),
+        pools=_mass_to_tonnes(output.pools.to_pandas()),
+        flux=_mass_to_tonnes(output.flux.to_pandas()),
         classifiers=classifiers_frame,
         state=output.state.to_pandas(),
         libcbm_version=version,
         defaults=defaults,
     )
+
+
+def _mass_to_tonnes(frame: pd.DataFrame) -> pd.DataFrame:
+    """Convert LibCBM kilogram output to tonnes without touching area keys."""
+    result = frame.copy()
+    for column in result.columns:
+        if column in _MASS_KEY_COLUMNS:
+            continue
+        if pd.api.types.is_numeric_dtype(result[column]):
+            result[column] = result[column].astype(float) * LIBCBM_MASS_KG_TO_T
+    return result
 
 
 def _fertilization_pre_dynamics(
