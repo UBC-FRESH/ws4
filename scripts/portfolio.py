@@ -75,6 +75,10 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Optional route model and route accounts (YAML)",
     )
+    parser.add_argument("--patch-accounts", type=Path, default=None)
+    parser.add_argument("--topology", type=Path, default=None)
+    parser.add_argument("--max-opening-ha", type=float, default=None)
+    parser.add_argument("--min-green-up-years", type=int, default=None)
     args = parser.parse_args(argv)
     vary = parse_vary(args.vary)
     metrics = _metrics(args.metrics, vary)
@@ -98,6 +102,10 @@ def main(argv: list[str] | None = None) -> int:
         workers=args.workers,
         initial_schedule=args.initial_schedule,
         route_config_path=args.route_config,
+        patch_accounts_path=args.patch_accounts,
+        topology_path=args.topology,
+        max_opening_ha=args.max_opening_ha,
+        min_green_up_years=args.min_green_up_years,
     )
     print(str(report["markdown"]))
     print(json.dumps({"front": report["front"], "failures": report["failures"]}, indent=2))

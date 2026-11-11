@@ -1818,7 +1818,7 @@ class Optimizer:
             best, best_obj = {}, math.inf
             for start in range(starts):
                 candidate, candidate_obj = self._solve(self.cfg.seed + start, initial=initial)
-                if candidate_obj < best_obj:
+                if not best or candidate_obj < best_obj:
                     best, best_obj = candidate, candidate_obj
         return best, best_obj, targets
 
@@ -1863,7 +1863,7 @@ class Optimizer:
             with ProcessPoolExecutor(max_workers=islands) as pool:
                 results = list(pool.map(_island_job, jobs))
             for candidate, candidate_obj in results:
-                if candidate_obj < best_obj:
+                if not best or candidate_obj < best_obj:
                     best, best_obj = candidate, candidate_obj
         return best, best_obj
 
@@ -1916,7 +1916,7 @@ class Optimizer:
                     on_snapshot=snapshot,
                     initial=initial,
                 )
-                if candidate_obj < best_obj:
+                if not best or candidate_obj < best_obj:
                     best, best_obj = candidate, candidate_obj
             targets = load_targets(Path(self.cfg.targets_path)) if self.cfg.targets_path else []
         logger.close()

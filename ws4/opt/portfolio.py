@@ -557,6 +557,10 @@ def run_portfolio(
     workers: int = 1,
     initial_schedule: Path | None = None,
     route_config_path: Path | None = None,
+    patch_accounts_path: Path | None = None,
+    topology_path: Path | None = None,
+    max_opening_ha: float | None = None,
+    min_green_up_years: int | None = None,
     runner_factory: Callable[[Path, OptimizeConfig], Runner] | None = None,
 ) -> dict[str, Any]:
     """Run the portfolio and write its members, front, and reports.
@@ -605,6 +609,14 @@ def run_portfolio(
     route_config_path : Path or None, optional
         Route model and route accounts for the member evaluations. When set, route
         accounts and duplicates are resolved into the realized metrics.
+    patch_accounts_path : Path or None, optional
+        Patch account definitions. Required when a member target names a patch account.
+    topology_path : Path or None, optional
+        Block topology used by patch and spatial accounts.
+    max_opening_ha : float or None, optional
+        Optional opening-size ceiling.
+    min_green_up_years : int or None, optional
+        Optional green-up interval.
     runner_factory : callable or None, optional
         Builds a runner from the dataset and a configuration. Defaults to
         :meth:`Optimizer.from_dataset`; tests substitute a fake. With more than one
@@ -672,6 +684,12 @@ def run_portfolio(
                         route_config_path=str(route_config_path)
                         if route_config_path is not None
                         else "",
+                        patch_accounts_path=str(patch_accounts_path)
+                        if patch_accounts_path is not None
+                        else "",
+                        topology_path=str(topology_path) if topology_path is not None else "",
+                        max_opening_ha=max_opening_ha,
+                        min_green_up_years=min_green_up_years,
                     ),
                 )
             )

@@ -62,6 +62,31 @@ def test_an_initial_schedule_is_the_starting_state(tmp_path: Path) -> None:
     assert summary["initial_schedule_path"] == str(initial)
 
 
+def test_an_infeasible_initial_schedule_is_not_discarded(tmp_path: Path) -> None:
+    """A populated schedule with an infinite objective is still the incumbent."""
+    dataset, targets = _compile(tmp_path)
+    Path(targets).write_text(
+        "targets:\n  - account: feature.Volume\n    period: 1\n    minimum: .inf\n",
+        encoding="utf-8",
+    )
+    initial = tmp_path / "initial.csv"
+    initial.write_text("block_id,treatment,offset\n1,CC,0\n", encoding="utf-8")
+    summary = Optimizer.from_dataset(
+        dataset,
+        OptimizeConfig(
+            targets_path=targets,
+            initial_schedule_path=str(initial),
+            years=1,
+            iterations=1,
+            workers=1,
+            starts=1,
+        ),
+    ).run(tmp_path / "run")
+    assert summary["incumbent_objective"] == float("inf")
+    schedule = pd.read_csv(tmp_path / "run" / "schedule.csv")
+    assert schedule[["block_id", "treatment", "offset"]].values.tolist() == [[1, "CC", 0]]
+
+
 def test_patience_is_a_stability_stop_only_when_enabled() -> None:
     """The stability stop fires after the configured run of unimproved iterations."""
     assert patience_reached(0, 0, 0) is False
