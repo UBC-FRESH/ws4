@@ -63,6 +63,16 @@ def _as_float(value: object) -> float:
     return float(str(value))
 
 
+def _next_offset(current: int, configured: int) -> int:
+    """Return the post-treatment age offset.
+
+    A negative configured offset is the partial-cut sentinel: retain the
+    fragment's current age instead of resetting it. Other datasets keep the
+    existing non-negative reset semantics.
+    """
+    return current if configured < 0 else configured
+
+
 class Simulator:
     """Annual-step simulator over fragments and tracks.
 
@@ -469,7 +479,7 @@ class Simulator:
                             }
                         )
                 tracks[index] = treatment[0]
-                offsets[index] = treatment[1]
+                offsets[index] = _next_offset(fragment_offset, treatment[1])
                 changed = True
                 disturbed.add(block_id)
         if changed:
@@ -639,7 +649,7 @@ class Simulator:
                             produced += float(areas[index]) * self._curve_value(curve_id, offset)
                             covered += float(areas[index])
                     tracks[index] = transition[0]
-                    offsets[index] = transition[1]
+                    offsets[index] = _next_offset(int(offsets[index]), transition[1])
                 flow[event_year] = produced / covered if covered > 0.0 else 0.0
             return dict(enumerate(flow.tolist()))
         label_row = self._label_row
@@ -674,7 +684,7 @@ class Simulator:
                 transition = self._treatment_by_key.get((int(tracks[index]), treatment))
                 if transition is not None:
                     tracks[index] = transition[0]
-                    offsets[index] = transition[1]
+                    offsets[index] = _next_offset(int(offsets[index]), transition[1])
                     row = label_row.get((transition[0], label))
                     current[index] = 0 if row is None else row
                     has[index] = row is not None
@@ -746,7 +756,7 @@ class Simulator:
                             key = (step, product_label)
                             totals[key] = totals.get(key, 0.0) + value
                         tracks[index] = transition[0]
-                        offsets[index] = transition[1]
+                        offsets[index] = _next_offset(int(offsets[index]), transition[1])
             for index in range(len(positions)):
                 area = float(areas[index])
                 offset = int(offsets[index])
@@ -813,7 +823,7 @@ class Simulator:
                     cell = (offset, product_label)
                     totals[cell] = totals.get(cell, 0.0) + value
                 tracks[index] = transition[0]
-                offsets[index] = transition[1]
+                offsets[index] = _next_offset(int(offsets[index]), transition[1])
         return totals
 
     def block_trajectory(
@@ -947,7 +957,7 @@ class Simulator:
                                 )
                             )
                     tracks[index] = transition[0]
-                    offsets[index] = transition[1]
+                    offsets[index] = _next_offset(int(offsets[index]), transition[1])
             offsets += 1
         return tuple(routed)
 

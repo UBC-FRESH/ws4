@@ -119,7 +119,9 @@ def gather_chain_products(
                 out_value[count] = area * table[product_rows[j], age]
                 count += 1
             tracks[i] = new_track
-            ages[i] = transitions[track, slot, 1]
+            new_age = transitions[track, slot, 1]
+            if new_age >= 0:
+                ages[i] = new_age
     return count
 
 
