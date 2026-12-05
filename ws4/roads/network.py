@@ -224,6 +224,9 @@ class RouteNetwork:
         The segments open in the current period. ``None`` means every segment is open, which is
         the whole-planned-network behaviour; a set means only those segments are routable, and
         :meth:`open_segments` grows it.
+    cost_allocation : mapping
+        Optional per-block route cost allocation carried with the network, so a
+        ledger built from the network alone can resolve allocated accounts.
     """
 
     segments: tuple[Segment, ...]
@@ -241,6 +244,9 @@ class RouteNetwork:
     _segments_cache: dict[int, Segment] | None = field(default=None, compare=False, repr=False)
     _adjacency_cache: dict[int, list[int]] | None = field(default=None, compare=False, repr=False)
     opened: set[int] | None = field(default=None, compare=False, repr=False)
+    cost_allocation: Mapping[tuple[int, str], tuple[float, float, float]] = field(
+        default_factory=dict, compare=False, repr=False
+    )
     _open_version: int = field(default=0, compare=False, repr=False)
 
     @classmethod
