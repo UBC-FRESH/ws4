@@ -19,6 +19,7 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
 import pandas as pd
 
 from ..ecosystem.scenarios import ScenarioSet, load_scenarios
@@ -653,14 +654,64 @@ class Optimizer:
         selected = eligible.loc[eligible.groupby("block_id")["area_ha"].idxmax()]
         track_of = selected.set_index("block_id")["track_id"].to_dict()
         age_of = selected.set_index("block_id")["age"].to_dict()
+        defined = self._defined_product_ages(simulator)
         options: Candidates = {}
         rotations = min(_MAX_ROTATIONS, max(1, self.cfg.years))
         for raw_block, raw_track in track_of.items():
             block_id = int(float(str(raw_block)))
             track_id = int(float(str(raw_track)))
             age = int(float(str(age_of[raw_block])))
-            options[block_id] = self._chains(by_track, track_id, age, rotations)
+            options[block_id] = self._chains(by_track, track_id, age, rotations, defined)
         return options
+
+    def _defined_product_ages(self, simulator: Simulator) -> dict[tuple[int, str], np.ndarray]:
+        """Return, per ``(track, treatment)``, the ages whose product values are defined.
+
+        A compiled dataset can carry a yield curve with no values at all for some
+        tracks. Applying a treatment there produces a non-finite product account, which
+        the objective would silently price as met and the simulator would write as NaN.
+        Such ages are not candidates: there is no yield information to harvest against.
+
+        Parameters
+        ----------
+        simulator : Simulator
+            The simulator whose curve table and product index are read.
+
+        Returns
+        -------
+        dict of (int, str) to numpy.ndarray
+            A boolean mask over ages per ``(track, treatment)``.
+        """
+        table = simulator._curve_table.table
+        row_of = simulator._curve_table.row_of
+        masks: dict[tuple[int, str], np.ndarray] = {}
+        for (track, treatment), pairs in simulator._products_by_key.items():
+            rows = [row_of[int(curve_id)] for curve_id, _ in pairs if int(curve_id) in row_of]
+            if not rows:
+                continue
+            masks[(int(track), str(treatment))] = np.isfinite(table[rows]).all(axis=0)
+        return masks
+
+    @staticmethod
+    def _age_is_defined(mask: np.ndarray | None, age: int) -> bool:
+        """Return whether every product curve is finite at ``age``.
+
+        Parameters
+        ----------
+        mask : numpy.ndarray or None
+            The per-age finiteness mask, or ``None`` when the pair has no product curves.
+        age : int
+            The age the treatment would be applied at.
+
+        Returns
+        -------
+        bool
+            ``True`` when the age is defined.
+        """
+        if mask is None:
+            return True
+        index = min(max(int(age), 0), int(mask.shape[0]) - 1)
+        return bool(mask[index])
 
     def _chains(
         self,
@@ -668,6 +719,7 @@ class Optimizer:
         track: int,
         age: int,
         rotations: int,
+        defined: dict[tuple[int, str], np.ndarray] | None = None,
     ) -> list[Chain]:
         """Return a block's feasible treatment chains, bounded.
 
@@ -681,6 +733,9 @@ class Optimizer:
             The block's initial age.
         rotations : int
             The maximum number of treatments in a chain.
+        defined : dict or None, optional
+            Per ``(track, treatment)`` finiteness masks over ages; ages whose product
+            curves are undefined are not candidates.
 
         Returns
         -------
@@ -694,7 +749,16 @@ class Optimizer:
             stop = last_year if end <= 0 else min(last_year, end - age)
             if start > stop:
                 continue
-            single.extend([((label, year),) for year in range(start, stop + 1)])
+            mask = defined.get((track, label)) if defined else None
+            single.extend(
+                [((label, year),) for year in range(start, stop + 1)]
+                if mask is None
+                else [
+                    ((label, year),)
+                    for year in range(start, stop + 1)
+                    if self._age_is_defined(mask, age + year)
+                ]
+            )
         single.sort(key=lambda chain: chain[0][1])
         if rotations <= 1 or not single:
             return single[:_MAX_CHAINS]
@@ -720,6 +784,13 @@ class Optimizer:
                     years = list(range(start, stop + 1, _CHAIN_STEP))
                     if years[-1] != stop:
                         years.append(stop)
+                    mask = defined.get((current_track, label)) if defined else None
+                    if mask is not None:
+                        years = [
+                            year
+                            for year in years
+                            if self._age_is_defined(mask, current_age + (year - current_year))
+                        ]
                     for year in years:
                         new_chain = (*chain, (label, year))
                         multi.append(new_chain)

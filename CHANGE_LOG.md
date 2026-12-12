@@ -5925,3 +5925,26 @@ tests: 129 passed. Dashboard: `OVERALL: GREEN`.
   hypothesis, numpydoc, pandas-stubs, rasterio, nbclient, sphinx, pandoc); `httpx2` was
   replaced with the pinned `httpx>=0.27` because its stricter `Client.get` typing broke
   the types gate in `tests/test_web.py` and `scripts/prewarm_tiles.py`.
+
+## 2026-12-12
+
+- `ws4 optimize` now defaults to the resident-state simulated annealing engine
+  (`--engine state-sa`): track trajectories are precomputed once, the account values of the current
+  schedule stay resident in per-period pages, and moves are priced against a compact candidate index.
+  Every run re-prices its own schedule with the exact incremental objective and records
+  `exact_match`. Measured on TSA 23 (213,750 blocks, 200-year horizon, 2,000 iterations): 4.3 s of
+  search for `state-sa` against about 82 s for `sa`.
+- The state path takes `--candidate-index` (read when it exists, written when it does not),
+  `--seed-state`, `--write-seed-state`, `--period-width` (defaults to the targets' own period width),
+  `--state-max-seconds` and `--seed`, and honours `--time-limit` as a wall-clock cap. It refuses
+  `--mip-bound`/`--lp-bound` instead of ignoring them; the legacy engines stay available as
+  `--engine sa|tabu|ils|threshold`.
+- `run_state_sa` and `run_state_watch` take `max_seconds` and `seed`, and the watch reports the
+  iterations it actually ran rather than the number it was asked for.
+- Candidate chains are no longer generated for ages whose product curves carry no finite values, so
+  a dataset with an empty yield curve can no longer be priced as met and simulated as `NaN`.
+- The candidate index carries a dataset fingerprint, so a cache written for an earlier build is
+  rebuilt instead of silently dropping treatments.
+- Documentation: the default engine is documented at the top of `docs/reference/optimizer.rst`, and
+  in the quickstart, the documentation home, `docs/reference/index.rst`, `docs/llms.txt` and
+  `README.md`.

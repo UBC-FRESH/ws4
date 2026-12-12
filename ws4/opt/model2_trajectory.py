@@ -598,6 +598,7 @@ def run_state_sa(
     warmup_iterations: int = 1000,
     initial: dict[int, tuple[tuple[str, int], ...]] | None = None,
     on_step: Callable[[int, BlockAccountState, float], None] | None = None,
+    max_seconds: float | None = None,
 ) -> tuple[dict[int, tuple[tuple[str, int], ...]], float]:
     """Run a small SA loop over compact block option indices using resident pages.
 
@@ -636,6 +637,9 @@ def run_state_sa(
     on_step : callable or None, optional
         Callback ``(iteration, state, best_objective)``.
 
+    max_seconds : float or None, optional
+        Wall-clock cap; the search stops early once it is reached.
+
     Returns
     -------
     tuple of (dict, float)
@@ -643,6 +647,7 @@ def run_state_sa(
     """
     import math
     import random
+    import time
 
     from .model2_index import CandidateIndex
 
@@ -758,7 +763,10 @@ def run_state_sa(
         return previous
 
     warmup = max(0, min(warmup_iterations, iterations))
+    started = time.monotonic()
     for iteration in range(1, iterations + 1):
+        if max_seconds is not None and time.monotonic() - started > max_seconds:
+            break
         previous = random_move() if iteration <= warmup else mixed_move()
         candidate = calculator.value()
         delta = candidate - current
@@ -829,6 +837,8 @@ def run_state_watch(
     lns_weight: float = 0.2,
     lns_destroy: float = 0.1,
     lns_max_destroy: int = 64,
+    max_seconds: float | None = None,
+    seed: int = 1,
 ) -> dict[str, Any]:
     """Run the resident-state SA and paint target windows from the period pages.
 
@@ -865,6 +875,11 @@ def run_state_watch(
     lns_destroy : float, optional
         Fraction of assigned blocks destroyed.
     lns_max_destroy : int, optional
+        The maximum number of blocks one LNS move destroys.
+    max_seconds : float or None, optional
+        Wall-clock cap for the search.
+    seed : int, optional
+        Random seed for the search.
         Maximum blocks destroyed.
 
     Returns
@@ -902,8 +917,11 @@ def run_state_watch(
         )
     )
     last_update = [0.0]
+    actual_iterations = 0
 
     def paint(iteration: int, current: BlockAccountState, best: float) -> None:
+        nonlocal actual_iterations
+        actual_iterations = iteration
         if plain:
             return
         now = time.monotonic()
@@ -929,8 +947,10 @@ def run_state_watch(
             candidates,
             targets,
             iterations=iterations,
+            seed=seed,
             initial=initial,
             on_step=paint,
+            max_seconds=max_seconds,
             lns_weight=lns_weight,
             lns_destroy=lns_destroy,
             lns_max_destroy=lns_max_destroy,
@@ -938,8 +958,8 @@ def run_state_watch(
         view.best_objective = objective
         view.best_values = state_values(state)
         view.windows = view.current_windows()
-        view.iteration = iterations
-        view.evaluations = iterations + 1
+        view.iteration = actual_iterations or iterations
+        view.evaluations = (actual_iterations or iterations) + 1
         if live is not None:
             live.update(
                 render_frame(view, optimizer, time.monotonic() - started),
@@ -957,8 +977,8 @@ def run_state_watch(
     return {
         "objective": objective,
         "penalty": sum(window.total_penalty() for window in view.windows),
-        "evaluations": iterations + 1,
-        "iterations": iterations,
+        "evaluations": (actual_iterations or iterations) + 1,
+        "iterations": actual_iterations or iterations,
         "blocks": len(state.blocks),
         "elapsed": time.monotonic() - started,
         "schedule": schedule,

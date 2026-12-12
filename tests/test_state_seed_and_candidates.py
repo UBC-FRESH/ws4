@@ -1,0 +1,121 @@
+"""Tests for the state-engine seed handling and the defined-yield candidate filter."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from ws4.cli import _filter_seed, _index_fingerprint, _parse_time_limit
+from ws4.opt.engine import OptimizeConfig, Optimizer
+from ws4.opt.model2_index import CandidateIndex
+
+
+def _index() -> CandidateIndex:
+    """A small index: block 1 has two options, block 2 has one, block 3 has none."""
+    return CandidateIndex.build(
+        {
+            1: [(("CC", 0),), (("CC", 10),)],
+            2: [(("CC", 20),)],
+            3: [],
+        }
+    )
+
+
+def test_filter_seed_keeps_published_chains_verbatim() -> None:
+    """A seed chain the index does not list is still kept exactly as published."""
+    index = _index()
+    seed = {1: (("CC", 37),), 2: (("CC", 20), ("CC", 90))}
+    kept, stats = _filter_seed(index, seed)
+    assert kept == seed
+    assert stats == {"seed_blocks": 2, "seed_dropped": 0}
+
+
+def test_filter_seed_drops_blocks_the_index_cannot_move() -> None:
+    """A block with no candidate option, or none at all, is dropped."""
+    index = _index()
+    kept, stats = _filter_seed(index, {2: (("CC", 20),), 3: (("CC", 5),), 9: (("CC", 5),)})
+    assert set(kept) == {2}
+    assert stats == {"seed_blocks": 1, "seed_dropped": 2}
+
+
+def test_filter_seed_drops_empty_chains() -> None:
+    """A seed entry with no events carries no schedule and is dropped."""
+    index = _index()
+    kept, stats = _filter_seed(index, {1: (), 2: (("CC", 20),)})
+    assert set(kept) == {2}
+    assert stats["seed_dropped"] == 1
+
+
+def test_index_fingerprint_tracks_dataset_and_horizon(tmp_path: Path) -> None:
+    """The fingerprint changes with the dataset contents and with the horizon."""
+    first = tmp_path / "a"
+    second = tmp_path / "b"
+    for root, area in ((first, 1.0), (second, 2.0)):
+        root.mkdir()
+        pd.DataFrame({"block_id": [1], "area_ha": [area]}).to_parquet(root / "fragments.parquet")
+    assert _index_fingerprint(first, 200) == _index_fingerprint(first, 200)
+    assert _index_fingerprint(first, 200) != _index_fingerprint(first, 100)
+    assert _index_fingerprint(first, 200) != _index_fingerprint(second, 200)
+
+
+def test_age_is_defined_clamps_beyond_the_table() -> None:
+    """Ages beyond the table read the last column, as the curve table does."""
+    mask = np.asarray([True, True, False])
+    assert Optimizer._age_is_defined(mask, 0) is True
+    assert Optimizer._age_is_defined(mask, 2) is False
+    assert Optimizer._age_is_defined(mask, 99) is False
+    assert Optimizer._age_is_defined(None, 99) is True
+
+
+def _optimizer(years: int) -> Optimizer:
+    """An optimizer shell with only the configuration the chain builder reads."""
+    optimizer = Optimizer.__new__(Optimizer)
+    optimizer.cfg = OptimizeConfig(years=years)
+    return optimizer
+
+
+def test_chains_skip_ages_without_defined_products() -> None:
+    """A treatment year whose product curves are undefined is not a candidate."""
+    optimizer = _optimizer(100)
+    by_track = {1: [("CC", 10, 1000, 1, 0)]}
+    defined = {(1, "CC"): np.asarray([True] * 30 + [False] * 71)}
+    chains = optimizer._chains(by_track, 1, 0, 1, defined)
+    years = [chain[0][1] for chain in chains]
+    assert years == list(range(10, 30))
+
+
+def test_chains_keep_every_year_when_products_are_defined() -> None:
+    """With no mask the chain builder is unchanged."""
+    optimizer = _optimizer(100)
+    by_track = {1: [("CC", 10, 1000, 1, 0)]}
+    chains = optimizer._chains(by_track, 1, 0, 1, None)
+    years = [chain[0][1] for chain in chains]
+    assert years == list(range(10, 100))
+
+
+def test_later_rotations_respect_the_defined_mask() -> None:
+    """A second rotation is filtered on the track and age it actually reaches."""
+    optimizer = _optimizer(200)
+    by_track = {
+        1: [("CC", 10, 1000, 2, 0)],
+        2: [("CC", 10, 1000, 2, 0)],
+    }
+    # Track 1 is defined everywhere; on track 2 only ages below 20 are defined.
+    defined = {
+        (1, "CC"): np.asarray([True] * 351),
+        (2, "CC"): np.asarray([True] * 20 + [False] * 331),
+    }
+    chains = optimizer._chains(by_track, 1, 0, 2, defined)
+    second = [(chain[0][1], chain[1][1]) for chain in chains if len(chain) == 2]
+    assert second, "expected multi-rotation chains"
+    # The second event is priced on track 2 at the age it reaches, so the gap
+    # between the two events must stay inside the defined ages of track 2.
+    assert all(10 <= later - first < 20 for first, later in second)
+
+
+def test_parse_time_limit_reads_hours_minutes_seconds() -> None:
+    """The state path uses --time-limit as its wall-clock cap."""
+    assert _parse_time_limit("01:00:00") == 3600.0
+    assert _parse_time_limit("00:00:30") == 30.0
+    assert _parse_time_limit("nonsense") is None

@@ -85,8 +85,10 @@ before.
 Search for a schedule
 ---------------------
 
-``Optimizer.run`` performs the search the ``ws4 optimize`` command performs and writes the same run
-directory. Targets come from a YAML file, exactly as on the command line:
+``Optimizer.run`` runs the operator-registry metaheuristics and writes the same run directory as
+``ws4 optimize``. The command itself defaults to the faster resident-state engine
+(``--engine state-sa``); see :doc:`../reference/optimizer`. Targets come from a YAML file, exactly as
+on the command line:
 
 .. code-block:: python
 

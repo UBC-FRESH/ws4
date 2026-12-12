@@ -37,6 +37,9 @@ class CandidateIndex:
         Integer treatment-label id per event.
     labels : tuple of str
         Treatment-label dictionary.
+    fingerprint : str or None
+        Digest of the dataset the chains were generated from, so a cache written for an
+        earlier dataset build is rebuilt instead of reused.
     """
 
     blocks: np.ndarray
@@ -45,6 +48,7 @@ class CandidateIndex:
     event_years: np.ndarray
     event_labels: np.ndarray
     labels: tuple[str, ...]
+    fingerprint: str | None = None
     _positions: dict[int, int] | None = field(default=None, init=False, repr=False, compare=False)
 
     def _position(self, block: int) -> int | None:
@@ -118,6 +122,7 @@ class CandidateIndex:
             event_years=self.event_years,
             event_labels=self.event_labels,
             labels=np.asarray(self.labels),
+            fingerprint=np.asarray([self.fingerprint or ""]),
         )
         return destination
 
@@ -139,6 +144,9 @@ class CandidateIndex:
             version = int(payload["version"][0])
             if version != _INDEX_VERSION:
                 raise ValueError(f"unsupported candidate index version: {version}")
+            fingerprint = ""
+            if "fingerprint" in payload.files:
+                fingerprint = str(payload["fingerprint"].tolist()[0])
             return cls(
                 blocks=payload["blocks"],
                 chain_offsets=payload["chain_offsets"],
@@ -146,6 +154,7 @@ class CandidateIndex:
                 event_years=payload["event_years"],
                 event_labels=payload["event_labels"],
                 labels=tuple(str(label) for label in payload["labels"].tolist()),
+                fingerprint=fingerprint or None,
             )
 
     def chain(self, block: int, option: int) -> Chain:

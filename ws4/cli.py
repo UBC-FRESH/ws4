@@ -10,12 +10,15 @@ import sys
 import time
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 import typer
 from rich import print
 from rich.table import Table
+
+if TYPE_CHECKING:
+    from .opt.model2_index import CandidateIndex
 
 from .build.compiler import build_canonical_dataset
 from .build.legacy import ingest_legacy_matrix
@@ -754,6 +757,359 @@ def gcbm(
         print(f"comparison: {comparison_path} max_abs_tc={max_abs:.3f}")
 
 
+def _parse_time_limit(value: str) -> float | None:
+    """Return an ``HH:MM:SS`` limit in seconds, or ``None`` when it cannot be read.
+
+    Parameters
+    ----------
+    value : str
+        The ``--time-limit`` value.
+
+    Returns
+    -------
+    float or None
+        The limit in seconds, or ``None``.
+    """
+    parts = str(value).strip().split(":")
+    if len(parts) != 3:
+        return None
+    try:
+        hours, minutes, seconds = (float(part) for part in parts)
+    except ValueError:
+        return None
+    return hours * 3600.0 + minutes * 60.0 + seconds
+
+
+# Options whose requested value contradicts the single-threaded state search, with the
+# largest value the state engine can still honour.
+_STATE_PARALLEL_OPTIONS = {"threads": 1, "starts": 1, "islands": 0, "episodes": 1}
+
+_STATE_UNSUPPORTED_OPTIONS = (
+    "block_coordinates",
+    "carbon_fertilization",
+    "carbon_package",
+    "cluster_weight",
+    "coalesce_weight",
+    "constraint_strategy",
+    "control_file",
+    "cooling_mode",
+    "cooling_window",
+    "core_buffer_m",
+    "edge_elements",
+    "episodes",
+    "flood_screen_config",
+    "flow_repair_chains",
+    "flow_repair_trials",
+    "islands",
+    "max_opening_ha",
+    "merge_weight",
+    "min_core_area_ha",
+    "min_green_up_years",
+    "patch_accounts",
+    "patience",
+    "reversion",
+    "risk_validation_fraction",
+    "route_config",
+    "scenario_file",
+    "sdmd_dir",
+    "seed_account",
+    "seed_greedy",
+    "spatial_override",
+    "spatial_weight",
+    "split_weight",
+    "spread_accounts",
+    "starts",
+    "threads",
+    "threshold",
+    "topology",
+    "warm_cache",
+)
+
+
+def _refuse_unsupported_state_options(values: dict[str, object]) -> None:
+    """Raise when an option the state engine cannot honour was set.
+
+    The state engine prices the target set only. Silently ignoring a spatial,
+    routing, carbon, scenario or parallel-search option would drop a constraint
+    the caller asked for, so it is refused instead.
+
+    Parameters
+    ----------
+    values : dict
+        The option values of the running ``optimize`` call.
+
+    Raises
+    ------
+    typer.BadParameter
+        When one or more unsupported options differ from their defaults.
+    """
+    import inspect
+
+    defaults = {
+        name: parameter.default.default
+        for name, parameter in inspect.signature(optimize).parameters.items()
+        if isinstance(parameter.default, typer.models.OptionInfo)
+    }
+
+    def contradicts(name: str, value: object) -> bool:
+        """Return whether the requested value is one the state engine cannot deliver."""
+        if value == defaults.get(name):
+            return False
+        if name in _STATE_PARALLEL_OPTIONS:
+            # A single-threaded request is exactly what the state engine does; only a
+            # request for parallelism contradicts it.
+            return isinstance(value, int) and value > _STATE_PARALLEL_OPTIONS[name]
+        return True
+
+    offenders = sorted(
+        name
+        for name in _STATE_UNSUPPORTED_OPTIONS
+        if name in values and contradicts(name, values[name])
+    )
+    if offenders:
+        raise typer.BadParameter(
+            "the state-sa engine does not support "
+            f"{', '.join('--' + name.replace('_', '-') for name in offenders)}; "
+            "run with --engine sa (or tabu/ils/threshold) for those options"
+        )
+
+
+def _index_fingerprint(dataset: Path, years: int) -> str:
+    """Return a fingerprint of everything the candidate chains depend on.
+
+    Parameters
+    ----------
+    dataset : Path
+        The compiled dataset directory.
+    years : int
+        The simulation horizon the chains were generated for.
+
+    Returns
+    -------
+    str
+        A digest of the dataset tables and the horizon.
+    """
+    import hashlib
+
+    digest = hashlib.sha256()
+    for name in ("manifest.json", "fragments.parquet", "treatments.parquet", "tracks.parquet"):
+        path = dataset / name
+        if path.is_file():
+            digest.update(hashlib.sha256(path.read_bytes()).digest())
+    digest.update(f"|years={years}|index=v2".encode())
+    return digest.hexdigest()
+
+
+def _filter_seed(
+    index: CandidateIndex, initial: dict[int, tuple[tuple[str, int], ...]]
+) -> tuple[dict[int, tuple[tuple[str, int], ...]], dict[str, int]]:
+    """Keep the seed chains the search can actually work with.
+
+    A seed can predate a dataset rebuild, so blocks it schedules may no longer exist.
+    A seed chain is otherwise kept exactly as published: rewriting it onto the nearest
+    candidate option would move harvest between periods and destroy the even-flow shape
+    the published schedule already satisfies. Blocks the candidate index cannot move are
+    dropped, because the search samples moves from the schedule and a block with no
+    option has nothing to move to.
+
+    Parameters
+    ----------
+    index : CandidateIndex
+        The compact candidate index.
+    initial : dict of int to tuple
+        The seed schedule, one chain of ``(treatment, year)`` events per block.
+
+    Returns
+    -------
+    tuple of (dict, dict)
+        The kept schedule and a small statistics mapping.
+    """
+    chain_offsets = index.chain_offsets
+    kept: dict[int, tuple[tuple[str, int], ...]] = {}
+    dropped = 0
+    for raw_block, events in initial.items():
+        block = int(raw_block)
+        position = index._position(block)
+        if position is None:
+            dropped += 1
+            continue
+        low, high = int(chain_offsets[position]), int(chain_offsets[position + 1])
+        if high <= low:
+            dropped += 1
+            continue
+        chain = tuple((str(treatment), int(year)) for treatment, year in events)
+        if not chain:
+            dropped += 1
+            continue
+        kept[block] = chain
+    return kept, {"seed_blocks": len(kept), "seed_dropped": dropped}
+
+
+def _state_optimize(
+    dataset: Path,
+    targets: Path,
+    out: Path,
+    *,
+    years: int,
+    period_width: int | None,
+    iterations: int,
+    initial_schedule: Path | None,
+    candidate_index: Path | None,
+    seed_state: Path | None,
+    write_seed_state: Path | None,
+    max_seconds: float | None,
+    lns_weight: float,
+    lns_destroy: float,
+    lns_max_destroy: int,
+    seed: int,
+) -> dict[str, object]:
+    """Run the resident-state SA (the default engine) and materialise a run directory.
+
+    Parameters
+    ----------
+    dataset : Path
+        The compiled dataset.
+    targets : Path
+        The targets YAML.
+    out : Path
+        The run directory.
+    years : int
+        The simulation horizon.
+    period_width : int or None
+        Years per accounting period; ``None`` takes the targets' own period width.
+    iterations : int
+        Search iterations.
+    initial_schedule : Path or None
+        Seed schedule CSV.
+    candidate_index : Path or None
+        Candidate index to read when it exists and write when it does not.
+    seed_state : Path or None
+        Cached resident seed-state archive.
+    write_seed_state : Path or None
+        Where to write the seeded resident pages.
+    max_seconds : float or None
+        Wall-clock cap.
+    lns_weight : float
+        Probability of a bounded LNS move.
+    lns_destroy : float
+        Fraction of assigned blocks an LNS move destroys.
+    lns_max_destroy : int
+        Maximum blocks one LNS move destroys.
+    seed : int
+        Random seed.
+
+    Returns
+    -------
+    dict
+        The run payload, including the exact re-evaluation.
+    """
+    from .opt.engine import OptimizeConfig, Optimizer
+    from .opt.incremental import IncrementalObjective
+    from .opt.model2_index import CandidateIndex
+    from .opt.model2_trajectory import BlockAccountState, TrackTrajectory, run_state_watch
+    from .opt.objective import load_targets
+    from .report import write_report
+    from .sim.engine import Simulator
+
+    target_list = load_targets(targets)
+    if period_width is None:
+        widths = sorted({int(target.period_width) for target in target_list if target.active})
+        if len(widths) > 1:
+            raise typer.BadParameter(
+                "the state-sa engine prices one period width at a time; the targets use "
+                f"{widths}. Split the run or pass --period-width explicitly."
+            )
+        period_width = widths[0] if widths else 1
+    account_list = tuple(sorted({target.account for target in target_list}))
+    optimizer = Optimizer.from_dataset(
+        dataset,
+        OptimizeConfig(years=years, targets_path=str(targets), iterations=1, threads=1),
+    )
+    trajectory = TrackTrajectory.build(optimizer.simulator(), years, account_list)
+    blocks = sorted(int(block) for block in optimizer.simulator().fragments["block_id"].unique())
+    state = BlockAccountState(
+        trajectory,
+        blocks,
+        account_list,
+        years=years,
+        period_width=period_width,
+        skip_empty=seed_state is not None,
+    )
+    out.mkdir(parents=True, exist_ok=True)
+    fingerprint = _index_fingerprint(dataset, years)
+    index = None
+    index_source = "rebuilt"
+    if candidate_index is not None and candidate_index.is_file():
+        loaded = CandidateIndex.load(candidate_index)
+        if loaded.fingerprint == fingerprint:
+            index = loaded
+            index_source = "cache"
+    index_path = candidate_index if candidate_index is not None else out / "candidates.npz"
+    if index is None:
+        index = CandidateIndex.build(optimizer.candidates())
+        index.fingerprint = fingerprint
+        index.save(index_path)
+    initial = load_schedule_csv(initial_schedule) if initial_schedule is not None else None
+    seed_stats: dict[str, int] = {}
+    if initial:
+        initial, seed_stats = _filter_seed(index, initial)
+    if seed_state is not None:
+        state.load_seed(seed_state)
+    elif write_seed_state is not None and initial is not None:
+        state.set_schedule(initial)
+        state.save_seed(write_seed_state)
+        state._seed_loaded = True
+
+    schedule_out = out / "schedule.csv"
+    summary = run_state_watch(
+        state,
+        index,
+        target_list,
+        account_list,
+        optimizer,
+        iterations=iterations,
+        period_width=period_width,
+        plain=True,
+        schedule_out=schedule_out,
+        initial=initial,
+        max_seconds=max_seconds,
+        lns_weight=lns_weight,
+        lns_destroy=lns_destroy,
+        lns_max_destroy=lns_max_destroy,
+        seed=seed,
+    )
+    exact = IncrementalObjective(optimizer, target_list)
+    exact.reset(summary["schedule"])
+    exact_match = math.isclose(exact.objective, summary["objective"], rel_tol=1e-9, abs_tol=1e-6)
+    payload: dict[str, object] = {
+        key: summary[key]
+        for key in ("objective", "penalty", "evaluations", "iterations", "blocks", "elapsed")
+    }
+    payload.update(
+        {
+            "engine": "state-sa",
+            "years": years,
+            "period_width": period_width,
+            "verified_objective": exact.objective,
+            "exact_match": exact_match,
+            "schedule_out": str(schedule_out),
+            "seed": seed,
+            "max_seconds": max_seconds,
+            "index_source": index_source,
+            "index_path": str(index_path),
+            "index_fingerprint": fingerprint,
+            **seed_stats,
+        }
+    )
+    (out / "state-watch.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
+    Simulator.from_dataset(dataset).run(schedule_csv=schedule_out, years=years, out_dir=out)
+    values = pd.read_csv(out / "account_values.csv")
+    write_report(values, target_list, out)
+    (out / "summary.json").write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    return payload
+
+
 @app.command()
 def optimize(
     dataset: Path = typer.Option(..., exists=True),
@@ -799,7 +1155,10 @@ def optimize(
         help="Reset the current solution to the incumbent every N accepted moves; 0 disables it",
     ),
     engine: str = typer.Option(
-        "sa", "--engine", "--metaheuristic", help="sa, tabu, ils, or threshold"
+        "state-sa",
+        "--engine",
+        "--metaheuristic",
+        help="state-sa (default, resident-state SA), sa, tabu, ils, or threshold",
     ),
     threshold: float = typer.Option(
         1.0, "--threshold", help="Initial threshold for the threshold-accepting engine"
@@ -968,6 +1327,27 @@ def optimize(
     lp_bound: bool = typer.Option(
         False, "--lp-bound", help="Record an LP relaxation bound and gap in the summary"
     ),
+    candidate_index: Path | None = typer.Option(
+        None,
+        "--candidate-index",
+        help=(
+            "Compact candidate index .npz (state-sa); read when it exists, written when it does not"
+        ),
+    ),
+    seed_state: Path | None = typer.Option(
+        None, "--seed-state", exists=True, help="Cached resident seed-state .npz (state-sa)"
+    ),
+    write_seed_state: Path | None = typer.Option(
+        None, "--write-seed-state", help="Write the seeded resident pages here (state-sa)"
+    ),
+    period_width: int | None = typer.Option(
+        None,
+        "--period-width",
+        help="Years per accounting period (state-sa); defaults to the targets' own period width",
+    ),
+    state_max_seconds: float | None = typer.Option(
+        None, "--state-max-seconds", help="Wall-clock cap for the state-sa search"
+    ),
 ) -> None:
     """Search for a schedule that satisfies the targets and write a summary."""
     if risk_validation_fraction is not None and scenario_file is None:
@@ -978,6 +1358,45 @@ def optimize(
             raise typer.BadParameter(
                 "risk scenarios require non-single aggregation on every active target"
             )
+    if engine in {"state-sa", "state"}:
+        _refuse_unsupported_state_options(dict(locals()))
+        if mip_bound or lp_bound:
+            raise typer.BadParameter(
+                "the state-sa engine does not compute a relaxation bound; "
+                "run with --engine sa for --mip-bound or --lp-bound"
+            )
+        payload = _state_optimize(
+            dataset,
+            targets,
+            out,
+            years=years,
+            period_width=period_width,
+            iterations=iterations,
+            initial_schedule=initial_schedule,
+            candidate_index=candidate_index,
+            seed_state=seed_state,
+            write_seed_state=write_seed_state,
+            max_seconds=(
+                state_max_seconds
+                if state_max_seconds is not None
+                else _parse_time_limit(time_limit)
+            ),
+            lns_weight=(
+                lns_weight
+                if lns_weight is not None
+                else (0.0 if carbon_package is not None else 0.2)
+            ),
+            lns_destroy=lns_destroy,
+            lns_max_destroy=lns_max_destroy,
+            seed=seed,
+        )
+        table = Table(title="Optimization Summary (state-sa)")
+        table.add_column("key")
+        table.add_column("value")
+        for key, value in payload.items():
+            table.add_row(key, str(value))
+        print(table)
+        return
     effective_lns = (
         lns_weight if lns_weight is not None else (0.0 if carbon_package is not None else 0.2)
     )

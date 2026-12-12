@@ -6,6 +6,74 @@ dataset. It is a layered, pluggable stack (``notes/adr/0007``): an objective, a 
 registry of neighbourhood operators, and a metaheuristic solver. Every search records its seed, so a
 result is reproducible.
 
+Default engine: ``state-sa``
+----------------------------
+
+``ws4 optimize`` runs the **resident-state simulated annealing** engine by default. It is the
+fastest stable solver path in the package, and it is what you get when you do not pass ``--engine``:
+
+.. code-block:: bash
+
+   ws4 optimize --dataset build/compiled --targets config/targets.yaml \
+                --initial-schedule schedules/seed.csv \
+                --years 200 --iterations 1000000 --out out/run
+
+What it does
+~~~~~~~~~~~~
+
+Each track's trajectory is precomputed once, the account values of the current schedule stay
+resident in per-period pages, and a move re-prices only the periods it touches against a compact
+candidate index. The search keeps the best schedule it has seen, then the final schedule is re-priced
+with the exact incremental objective; the run records whether the two agree (``exact_match`` in the
+summary), so the fast path is only trusted when it reproduces the exact objective.
+
+Measured
+~~~~~~~~
+
+TSA 23 (213,750 blocks, 200-year horizon, 2,000 iterations, same seed schedule), search time only:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Engine
+     - Search time
+     - Per iteration
+   * - ``state-sa`` (default)
+     - 4.3 s
+     - 2.1 ms
+   * - ``sa``
+     - about 82 s
+     - about 41 ms
+
+Options that matter
+~~~~~~~~~~~~~~~~~~~
+
+``--initial-schedule``, ``--iterations``, ``--seed``, ``--time-limit`` (a wall-clock cap; the state
+engine also takes ``--state-max-seconds``), ``--period-width`` (defaults to the targets' own period
+width), ``--candidate-index`` (read when it exists, written when it does not), ``--seed-state`` and
+``--write-seed-state`` (cache the resident pages of a seeded run), ``--lns-weight``,
+``--lns-destroy`` and ``--lns-max-destroy``.
+
+The state path is single-threaded: ``--threads``, ``--starts``, ``--islands``, ``--patience``,
+``--reversion``, ``--warm-cache``, ``--seed-greedy`` and the cooling options do not apply to it. The
+same is true of the spatial, routing, carbon and scenario options (``--topology``, ``--route-config``,
+``--patch-accounts``, ``--spread-accounts``, ``--sdmd-dir``, ``--carbon-package``,
+``--scenario-file`` and the spatial weights). The state engine prices the target set only, so it
+**refuses** an option it cannot honour instead of silently dropping the constraint; run with
+``--engine sa`` for those.
+
+It writes the same run directory as the legacy engines - ``schedule.csv``, ``summary.json``,
+``account_values.csv``, ``product_values.csv``, ``report_targets.csv``, ``report_accounts.csv`` and
+``ending_inventory.csv`` - plus ``state-watch.json``.
+
+Legacy engines
+~~~~~~~~~~~~~~
+
+``--engine sa``, ``--engine tabu``, ``--engine ils`` and ``--engine threshold`` select the
+operator-registry metaheuristics described below. ``--mip-bound`` and ``--lp-bound`` are legacy
+features: the state engine refuses them rather than ignoring them, so pass ``--engine sa`` when you
+need a relaxation bound.
+
 Objective
 ---------
 
@@ -230,7 +298,7 @@ by default when a carbon package is present: a bulk move creates many new stand-
 evaluations, and on the tested 500-block and 5,000-block cases the single-block operators were
 both faster and at least as good. Pass ``--lns-weight`` explicitly to re-enable it.
 
-The solvers are simulated annealing (``sa``), tabu search (``tabu``), iterated local search
+The legacy solvers are simulated annealing (``sa``), tabu search (``tabu``), iterated local search
 (``ils``), and threshold accepting (``threshold``), selected by ``--engine``
 (``OptimizeConfig.metaheuristic``). A run may use multiple starts (``OptimizeConfig.starts``), serial
 or across a process pool (``OptimizeConfig.workers``), keeping the best.
