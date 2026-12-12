@@ -638,7 +638,7 @@ def build_species_fractions(
         for species_column, percent_column in zip(species_columns, percent_columns, strict=True):
             species = record.get(species_column)
             percent = record.get(percent_column)
-            if pd.isna(species) or pd.isna(percent):
+            if percent is None or pd.isna(species) or pd.isna(percent):
                 continue
             pairs.append((str(species).strip(), float(percent)))
         if not pairs:

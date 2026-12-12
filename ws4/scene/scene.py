@@ -12,7 +12,7 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 import pandas as pd
 
@@ -39,7 +39,11 @@ def _missing(value: object) -> bool:
     bool
         True for NaN, NaT, NA, or None.
     """
-    return bool(pd.isna(value))  # type: ignore[call-overload]
+    # pandas' isna overloads reject this argument's declared type under some stub
+    # versions and accept it under others, so the call goes through an Any-typed local
+    # rather than a suppression that only one environment needs.
+    candidate: Any = value
+    return bool(pd.isna(candidate))
 
 
 VIEWER_TEMPLATE: Final[str] = "viewer.html"
