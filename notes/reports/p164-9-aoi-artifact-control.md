@@ -231,9 +231,20 @@ burnable cells, the most flammable and best-connected land, so it over-produces.
 sample starts at real points that are often on excluded land, displaces the start, and then cannot
 cross the excluded matrix that the real fire crossed, so it under-produces.
 
-This reopens the replay interpretation. The zero correlation between modelled and recorded size is
-at least partly a representation error in the burnable domain, not only a containment effect. The
-containment test is unaffected: response type and cause still explain part of the record.
+**Correction (2026-12-13).** An earlier version of this note said the replay null was at least
+partly a representation error. That is not supported. With perimeters fetched for 247 of the 251
+replayed fires (`scripts/fetch_replay_perimeters.py`, `scripts/test_burnable_representation.py`,
+`aoi/v2/control/representation-test.json`), the correlation between log modelled and log recorded
+size is 0.101 for fires whose recorded perimeter is mostly burnable (n=170) and -0.086 for the rest
+(n=77); split by whether the ignition point is on a burnable cell it is 0.019 (n=157) and 0.077
+(n=94). The null survives on every subset, so the burnable-domain gap does not explain it.
+
+What the burnable share does explain is the magnitude of the mismatch. The median modelled over
+recorded ratio moves with the burnable share of the recorded perimeter: 0.85 below 0.25, 0.37
+between 0.25 and 0.6, and 18.61 at 0.6 and above. Fires that burned excluded land cannot reach
+their recorded size in the model; fires that burned burnable land overshoot by a factor that
+suppression must remove. The replay sample is mostly well represented (median burnable share 0.81);
+the 25 largest events are not (median 0.196).
 
 ## Response time and suppression capacity: documented no-go
 
@@ -271,13 +282,12 @@ material were checked against `aoi/v2/replay/*.json`.
 
 ## Next bounded move
 
-The start-day experiment closes the synthetic-sample route, but the burnable-domain finding reopens
-the replay. The next test is to extend the burnable mask to the vegetated land the model currently
-excludes, assign FBP fuel types where the VRI attributes allow, and rerun the replay. The
-prediction is specific: the share of replay ignitions that must be displaced falls, the modelled
-sizes of the largest recorded fires rise, and the correlation between modelled and recorded size
-moves off zero. If it does not, the replay null is not a representation error and the containment
-reading stands.
+The start-day experiment closes the synthetic-sample route, and the representation test closes the
+question of whether the burnable mask explains the replay null: it does not. The remaining
+model-structure question is the magnitude mismatch on poorly represented fires, where the median
+modelled over recorded ratio is 0.85 for perimeters with a burnable share below 0.25. Extending the
+burnable mask to the vegetated land the model excludes would address that case, and its effect
+should be measured on the subset with low burnable share, not on the event-level correlation.
 
 That test needs a maintainer instruction before it runs. Response time and suppression capacity
 remain unavailable in public data and are a separate data request. Do not revert to the earlier
