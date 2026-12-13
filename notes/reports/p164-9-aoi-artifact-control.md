@@ -231,6 +231,21 @@ burnable cells, the most flammable and best-connected land, so it over-produces.
 sample starts at real points that are often on excluded land, displaces the start, and then cannot
 cross the excluded matrix that the real fire crossed, so it under-produces.
 
+**Correction (2026-12-13).** The location mechanism above is not supported. Rebuilding the replay
+with the recorded dates and shuffled ignition locations (`scripts/build_location_shuffled_replay.py`,
+`aoi/v2/control/location-shuffled.json`, `aoi/v2/control/location-shuffled-summary.json`) gives a
+median modelled size of 1,281.25 ha, against 1,393.75 ha for the replay and 6.2 ha for the
+ignition-date sample, with 24.3 percent of the shuffled fires at the raster floor against 20.3
+percent of the replays. Location is therefore not what separates the two start-day rules. The
+ignition-date sample under-produces because its year draw replaces the recorded fire weather with a
+random year's weather on the same day of year (median start FWI 0.6 against 2.5 in the replay), not
+because its ignitions sit on excluded land. The correlation between the shuffled modelled size and
+the recorded size is 0.099, so shuffling the location does not recover the record either.
+
+The first run of that test timed out after one hour at 101 of 251 fires and wrote no artifact. The
+script now draws the shuffled cells in the parent process and grows the fires in a worker pool,
+which completed the same sample in 11 minutes.
+
 **Correction (2026-12-13).** An earlier version of this note said the replay null was at least
 partly a representation error. That is not supported. With perimeters fetched for 247 of the 251
 replayed fires (`scripts/fetch_replay_perimeters.py`, `scripts/test_burnable_representation.py`,
@@ -284,11 +299,13 @@ material were checked against `aoi/v2/replay/*.json`.
 
 The start-day experiment closes the synthetic-sample route, and the representation test closes the
 question of whether the burnable mask explains the replay null: it does not. The remaining
-model-structure question is the magnitude mismatch on poorly represented fires, where the median
-modelled over recorded ratio is 0.85 for perimeters with a burnable share below 0.25. Extending the
-burnable mask to the vegetated land the model excludes would address that case, and its effect
-should be measured on the subset with low burnable share, not on the event-level correlation.
+model-structure question was the magnitude mismatch on poorly represented fires, where the median
+modelled over recorded ratio is 0.85 for perimeters with a burnable share below 0.25.
 
-That test needs a maintainer instruction before it runs. Response time and suppression capacity
-remain unavailable in public data and are a separate data request. Do not revert to the earlier
-inputs to make the result look better.
+The maintainer authorised that test, and it ran as P164.10 (issue #1448). The excluded land is now
+filled from the national 250 m FBP fuel grid, and the replay on the gap-filled mask shows that the
+under-production on those fires is replaced by a much larger over-production: the median ratio moves
+from 0.96 to 16.43. The evidence is `notes/reports/p164-10-canfg-gapfill.md`.
+
+Response time and suppression capacity remain unavailable in public data and are a separate data
+request. Do not revert to the earlier inputs to make the result look better.

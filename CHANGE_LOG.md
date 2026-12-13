@@ -5948,3 +5948,32 @@ tests: 129 passed. Dashboard: `OVERALL: GREEN`.
   notes index, the in-flight P164.9 note, and the manuscript and archive contracts: every action
   traces to a written instruction, reports answer the question that was asked before narrower
   shortfalls, and no framing, scope, or publication decision is taken by the agent.
+
+## 2026-12-13
+
+- P164: added four tasks to Phase 164 from the Kamloops Fire Centre fuel-mapping work, which is a
+  parallel implementation and not a WS4 deliverable: P164.10 CanFG gap-fill and fuel-type inventory
+  audit (#1448), P164.11 ERA5-Land daily weather and full-season spin-up (#1449), P164.12
+  effective-resolution table and resolution sensitivity (#1450), and P164.13 PSTA external
+  consistency check (#1451). The roadmap section, `notes/backlog.md`, and the parent issue
+  checklist carry the same change.
+
+- P164.9: corrected the mechanism paragraph in the in-flight note after the location-shuffled
+  replay completed. With the recorded dates and shuffled ignition locations the median modelled size
+  is 1,281.25 ha, against 1,393.75 ha for the replay and 6.2 ha for the ignition-date sample, so
+  the ignition-date sample under-produces because its year draw replaces the recorded fire
+  weather, not because its ignitions sit on excluded land. The first run of that test timed out at
+  101 of 251 fires; the script now grows the fires in a worker pool and completed the same sample
+  in 11 minutes.
+
+- P164.10: filled the land the VRI mask excludes from the national 250 m Canadian Forest FBP fuel
+  grid and reran the ignition replay on it. The fill adds 1,773,788 cells (11,086,175 ha, 34.7
+  percent of the AOI) and places 337 of 341 ignitions against 251 before. On recorded perimeters
+  with a burnable share below 0.25 the median modelled-over-recorded ratio moves from 0.96 to 16.43,
+  and the correlation between modelled and recorded log size rises from 0.012 to 0.227 over all
+  placed fires: the burnable domain was a real magnitude constraint and not the reason the replay
+  carried no information about the record. The gap-filled grass cells use an assumed crown closure,
+  and the growth-engine defect behind that assumption is recorded in #1453. Evidence:
+  `notes/reports/p164-10-canfg-gapfill.md`; archive `78884c1`. Dashboard: **RED** on tests coverage
+  89.32% (pre-existing; coverage measures `scripts/` only); lint, format, types, validator, docs,
+  and docstrings pass.

@@ -524,3 +524,27 @@ items are enhancements and maintenance.
   sign-off. Target: maintainer decision.
 - **Task scope.** `open`. P164.9 has grown past its title; retitle or split is a maintainer
   decision. Target: maintainer decision.
+
+## Kamloops Fire Centre transfer (P164.10 to P164.13)
+
+Four findings carried across from the Kamloops Fire Centre fuel-mapping work, which is a parallel
+implementation in `UBC-FRESH/kamloops-fbp-priority` and the workspace that produced it, not a WS4
+deliverable. Each item names its task issue.
+
+- **Burnable-domain gap-fill.** `open`. The mosaic excludes vegetated land whose VRI attributes are
+  missing or map to a fuel type the mapping cannot burn, and the recorded perimeters of the largest
+  events lie mostly on that land. Fill those cells from the 250 m Canadian Forest FBP fuel grid
+  where it names a burnable type, audit the fuel-type inventory, and rerun the replay on the
+  gap-filled mask. Evidence: `notes/reports/p164-9-aoi-artifact-control.md`. Target: P164.10
+  (#1448).
+- **Weather over the historical period.** `open`. The gridded record covers 2001-2024 while the
+  perimeter record covers 1950-2024. The Kamloops work accepted ERA5-Land daily at 13:00 local with
+  a full-season spin-up and mean plus percentile scenarios. Target: P164.11 (#1449).
+- **Resolution sensitivity.** `open`. The model runs on one 250 m grid with 30 km weather and VRI
+  polygons at variable scale, and no sensitivity run exists. The Kamloops work measured that
+  coarsening 100 m to 200 m changed crown-fire classification by an order of magnitude in two zones.
+  Target: P164.12 (#1450).
+- **External fire-behaviour check.** `open`. No external benchmark exists. The Kamloops work used
+  the published BC Wildfire Service Provincial Strategic Threat Analysis product as a modelled
+  consistency check and found that its 90th-percentile scenario agreed far better than its mean.
+  Target: P164.13 (#1451).

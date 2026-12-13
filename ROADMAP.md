@@ -4943,6 +4943,21 @@ decisions.
 - [ ] P164.7 Close out (#984)
 - [x] P164.8 Regime-scale fire calibration protocol and harness (#1421)
 - [ ] P164.9 Multi-year weather calibration (#1436)
+- [x] P164.10 CanFG gap-fill and fuel-type inventory audit (#1448)
+- [ ] P164.11 ERA5-Land daily weather and full-season spin-up (#1449)
+- [ ] P164.12 Effective-resolution table and resolution sensitivity (#1450)
+- [ ] P164.13 PSTA external consistency check (#1451)
+
+Transfer note (2026-12-13): P164.10 to P164.13 carry four findings across from the Kamloops Fire
+Centre fuel-mapping work, which is a parallel implementation in
+`UBC-FRESH/kamloops-fbp-priority` and in the workspace that produced it, not a WS4 deliverable.
+The burnable-domain gap is the same class of problem as the missing-attribute default branches
+that drive that project's fuel-type map, and its fix is a hybrid baseline that fills those cells
+from the 250 m Canadian Forest FBP fuel grid. Its accepted weather decision (ADR 0006) is
+ERA5-Land daily at 13:00 local with a full-season spin-up and mean plus percentile scenarios. Its
+measured 100 m to 200 m coarsening result says resolution is a first-order sensitivity. Its PSTA
+comparison is the only external fire-behaviour check available to either project. Each task issue
+states the scope, the acceptance criteria, and the evidence it starts from.
 
 Scope note (2026-12-13): P164.9 has grown past its title. It now covers the five-TSA
 artifact-controlled pipeline and the canonical manuscript: one vegetation source on one 250 m
