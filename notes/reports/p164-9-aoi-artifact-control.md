@@ -64,6 +64,30 @@ medians, with a different factor in every unit, while suppression rescales every
 0.09 and 0.15 because the parameters are global. A global rescaling cannot correct a growth-stage
 ratio that differs by a factor of four between units, which is what the held-out ratios show.
 
+## Period-matched control
+
+The potential sample comes from 2001-2024 weather while the historical targets span 1950-2024, so
+the comparison could reflect the period mismatch rather than the model. The per-unit targets were
+rebuilt from the deduplicated perimeter table for 2001-2024 and every fold was refitted against
+them (`scripts/build_period_matched_history.py`, `aoi/v2/history-matched`,
+`aoi/v2/control/loo-matched.json`).
+
+The recent record has lower medians and heavier upper tails in every unit: TSA08 median 100.1 ha
+against 159.7 ha with p90 8,974.2 ha against 7,696.9 ha.
+
+| Held-out unit | Full-period ratio | Period-matched ratio (refit) |
+| --- | ---: | ---: |
+| TSA08 | 0.40 (0.31-0.50) | 0.47 (0.29-0.74) |
+| TSA16 | 0.39 (0.26-0.56) | 0.27 (0.15-0.62) |
+| TSA24 | 1.23 (1.00-1.48) | 0.79 (0.56-1.19) |
+| TSA40 | 2.15 (1.72-2.67) | 4.17 (2.33-6.33) |
+| TSA41 | 1.09 (0.94-1.30) | 2.19 (1.51-3.10) |
+
+The unit-level failure survives the control and becomes more extreme: four of the five intervals
+now exclude one, potential fires are 4.7 to 30.8 times the period-matched observed medians, and
+suppression still rescales every unit by 0.06 to 0.14. The weather window is therefore not the
+driver of the result.
+
 ## Scope change
 
 P164.9 was opened as a multi-year weather calibration on one unit. It now covers the five-TSA
