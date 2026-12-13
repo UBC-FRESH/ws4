@@ -66,6 +66,20 @@ It writes the same run directory as the legacy engines - ``schedule.csv``, ``sum
 ``account_values.csv``, ``product_values.csv``, ``report_targets.csv``, ``report_accounts.csv`` and
 ``ending_inventory.csv`` - plus ``state-watch.json``.
 
+Pricing an external term
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+``run_state_sa`` and ``run_state_watch`` take an optional ``move_term``: an object with
+``value()``, ``price(changes)`` and ``commit(changes)``. Every move is priced against the resident
+pages **without writing them** (``BlockAccountState.rows_delta``), so a rejected move costs one
+array subtraction instead of a re-pricing pass; an accepted move writes the pages
+(``BlockAccountState.commit``) and commits the term. ``price`` must be free of side effects.
+
+That is the hook a spatial term needs: adjacency, patch membership or a response surface can be
+priced incrementally and ride the fast path, instead of being recomputed on every rejection. The
+``wbi_birds`` block model is the reference implementation of the pattern - per-period states, one
+gathered adjacency pass, and a plan/commit pair that is discarded when the move is refused.
+
 Legacy engines
 ~~~~~~~~~~~~~~
 
