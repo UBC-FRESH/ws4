@@ -6,13 +6,11 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import pytest
-import typer
 from ws4.cli import (
     _filter_seed,
     _index_fingerprint,
     _parse_time_limit,
-    _refuse_unsupported_state_options,
+    _state_unsupported_options,
 )
 from ws4.opt.engine import OptimizeConfig, Optimizer
 from ws4.opt.model2_index import CandidateIndex
@@ -128,13 +126,11 @@ def test_parse_time_limit_reads_hours_minutes_seconds() -> None:
     assert _parse_time_limit("nonsense") is None
 
 
-def test_the_state_guard_refuses_only_what_contradicts_the_state_path() -> None:
-    """A parallel or spatial request is refused; a default or single-threaded one is not."""
-    _refuse_unsupported_state_options({"threads": 8})  # the declared default
-    _refuse_unsupported_state_options({"threads": 1})  # exactly what the state path does
-    _refuse_unsupported_state_options({"topology": None})  # the declared default
+def test_the_state_guard_reports_only_what_contradicts_the_state_path() -> None:
+    """A parallel or spatial request is reported; a default or single-threaded one is not."""
+    assert _state_unsupported_options({"threads": 8}) == []  # the declared default
+    assert _state_unsupported_options({"threads": 1}) == []  # exactly what the state path does
+    assert _state_unsupported_options({"topology": None}) == []  # the declared default
 
-    with pytest.raises(typer.BadParameter, match="--threads"):
-        _refuse_unsupported_state_options({"threads": 2})
-    with pytest.raises(typer.BadParameter, match="--topology"):
-        _refuse_unsupported_state_options({"topology": Path("topology.csv")})
+    assert _state_unsupported_options({"threads": 2}) == ["threads"]
+    assert _state_unsupported_options({"topology": Path("topology.csv")}) == ["topology"]

@@ -204,8 +204,10 @@ def test_a_mixed_period_width_is_refused(tmp_path: Path) -> None:
     assert result.exit_code != 0
 
 
-def test_the_state_engine_refuses_options_it_cannot_honour(tmp_path: Path) -> None:
-    """A constraint or parallel-search option the state path cannot honour is refused."""
+def test_a_run_the_state_path_cannot_price_falls_back_to_the_legacy_engine(
+    tmp_path: Path,
+) -> None:
+    """A spatial, routing or parallel request runs on the engine that prices it."""
     dataset = _dataset(tmp_path)
     result = CliRunner().invoke(
         app,
@@ -225,6 +227,6 @@ def test_the_state_engine_refuses_options_it_cannot_honour(tmp_path: Path) -> No
             str(tmp_path / "refused"),
         ],
     )
-    # The message is asserted in tests/test_state_seed_and_candidates.py; the rendered
-    # usage panel wraps and truncates it, so the CLI test only checks the refusal.
-    assert result.exit_code != 0
+    assert result.exit_code == 0, result.output
+    summary = json.loads((tmp_path / "refused" / "summary.json").read_text(encoding="utf-8"))
+    assert summary["metaheuristic"] == "sa"

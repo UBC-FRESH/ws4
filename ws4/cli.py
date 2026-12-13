@@ -826,22 +826,24 @@ _STATE_UNSUPPORTED_OPTIONS = (
 )
 
 
-def _refuse_unsupported_state_options(values: dict[str, object]) -> None:
-    """Raise when an option the state engine cannot honour was set.
+def _state_unsupported_options(values: dict[str, object]) -> list[str]:
+    """Return the options the resident-state engine cannot honour.
 
-    The state engine prices the target set only. Silently ignoring a spatial,
-    routing, carbon, scenario or parallel-search option would drop a constraint
-    the caller asked for, so it is refused instead.
+    The resident pages price feature and product accounts only, so a run that asks for
+    spatial, patch, route, carbon or scenario terms - or for a relaxation bound or a
+    parallel search - has to run on the operator-registry engine. This reports which
+    options were set so the caller can fall back to that engine instead of dropping the
+    constraint or refusing the run.
 
     Parameters
     ----------
     values : dict
         The option values of the running ``optimize`` call.
 
-    Raises
-    ------
-    typer.BadParameter
-        When one or more unsupported options differ from their defaults.
+    Returns
+    -------
+    list of str
+        The names of the options the state engine cannot honour, sorted.
     """
     import inspect
 
@@ -861,17 +863,11 @@ def _refuse_unsupported_state_options(values: dict[str, object]) -> None:
             return isinstance(value, int) and value > _STATE_PARALLEL_OPTIONS[name]
         return True
 
-    offenders = sorted(
+    return sorted(
         name
         for name in _STATE_UNSUPPORTED_OPTIONS
         if name in values and contradicts(name, values[name])
     )
-    if offenders:
-        raise typer.BadParameter(
-            "the state-sa engine does not support "
-            f"{', '.join('--' + name.replace('_', '-') for name in offenders)}; "
-            "run with --engine sa (or tabu/ils/threshold) for those options"
-        )
 
 
 def _index_fingerprint(dataset: Path, years: int) -> str:
@@ -1365,44 +1361,53 @@ def optimize(
                 "risk scenarios require non-single aggregation on every active target"
             )
     if engine in {"state-sa", "state"}:
-        _refuse_unsupported_state_options(dict(locals()))
-        if mip_bound or lp_bound:
-            raise typer.BadParameter(
-                "the state-sa engine does not compute a relaxation bound; "
-                "run with --engine sa for --mip-bound or --lp-bound"
+        unsupported = _state_unsupported_options(dict(locals()))
+        if mip_bound or lp_bound or unsupported:
+            # The resident pages price feature and product accounts only. A spatial,
+            # patch, route, carbon, scenario or relaxation-bound run belongs on the
+            # operator-registry engine, which prices those terms - so run it there
+            # instead of dropping the constraint or refusing the run.
+            reasons = ["--mip-bound/--lp-bound"] if (mip_bound or lp_bound) else []
+            reasons += [f"--{name.replace('_', '-')}" for name in unsupported]
+            print(
+                "[yellow]state-sa prices feature and product accounts only; "
+                f"{', '.join(reasons)} needs the operator-registry engine - "
+                "running --engine sa[/]"
             )
-        payload = _state_optimize(
-            dataset,
-            targets,
-            out,
-            years=years,
-            period_width=period_width,
-            iterations=iterations,
-            initial_schedule=initial_schedule,
-            candidate_index=candidate_index,
-            seed_state=seed_state,
-            write_seed_state=write_seed_state,
-            max_seconds=(
-                state_max_seconds
-                if state_max_seconds is not None
-                else _parse_time_limit(time_limit)
-            ),
-            lns_weight=(
-                lns_weight
-                if lns_weight is not None
-                else (0.0 if carbon_package is not None else 0.2)
-            ),
-            lns_destroy=lns_destroy,
-            lns_max_destroy=lns_max_destroy,
-            seed=seed,
-        )
-        table = Table(title="Optimization Summary (state-sa)")
-        table.add_column("key")
-        table.add_column("value")
-        for key, value in payload.items():
-            table.add_row(key, str(value))
-        print(table)
-        return
+            engine = "sa"
+        else:
+            payload = _state_optimize(
+                dataset,
+                targets,
+                out,
+                years=years,
+                period_width=period_width,
+                iterations=iterations,
+                initial_schedule=initial_schedule,
+                candidate_index=candidate_index,
+                seed_state=seed_state,
+                write_seed_state=write_seed_state,
+                max_seconds=(
+                    state_max_seconds
+                    if state_max_seconds is not None
+                    else _parse_time_limit(time_limit)
+                ),
+                lns_weight=(
+                    lns_weight
+                    if lns_weight is not None
+                    else (0.0 if carbon_package is not None else 0.2)
+                ),
+                lns_destroy=lns_destroy,
+                lns_max_destroy=lns_max_destroy,
+                seed=seed,
+            )
+            table = Table(title="Optimization Summary (state-sa)")
+            table.add_column("key")
+            table.add_column("value")
+            for key, value in payload.items():
+                table.add_row(key, str(value))
+            print(table)
+            return
     effective_lns = (
         lns_weight if lns_weight is not None else (0.0 if carbon_package is not None else 0.2)
     )
