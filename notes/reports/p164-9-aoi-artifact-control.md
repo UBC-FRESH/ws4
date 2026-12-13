@@ -114,6 +114,43 @@ The growth stage therefore does not rank fires the way the record does, and no g
 potential size and ignition weather recovers the recorded sizes. What varies fire by fire is
 containment, which the pipeline does not represent.
 
+## Containment covariates on the paired sample
+
+The incident service records response type, cause, and the administrative out date; it does not
+record response time or crew and aircraft availability. Access is proxied by the distance from the
+ignition point to the nearest forest tenure road segment
+(`scripts/fetch_aoi_roads.py`, `scripts/test_containment_covariates.py`,
+`aoi/v2/replay/containment.json`, `aoi/v2/replay/containment-test.json`).
+
+Rank correlation with recorded size across the 251 paired fires:
+
+| Covariate | Rank correlation |
+| --- | ---: |
+| log modelled potential size | -0.017 |
+| start FWI | -0.019 |
+| log distance to the nearest road | 0.057 |
+| response type | 0.226 |
+| log incident duration | 0.668 |
+
+Leave-one-unit-out prediction of log recorded size:
+
+| Held-out unit | Potential + weather | + ex-ante containment | + duration |
+| --- | --- | --- | --- |
+| TSA08 | RMSE 3.04, rho -0.14 | RMSE 2.66, rho 0.42 | RMSE 2.56, rho 0.54 |
+| TSA16 | RMSE 2.25, rho -0.24 | RMSE 2.22, rho 0.26 | RMSE 1.86, rho 0.50 |
+| TSA24 | RMSE 2.38, rho 0.00 | RMSE 2.24, rho 0.28 | RMSE 1.59, rho 0.76 |
+| TSA40 | RMSE 2.21, rho 0.00 | RMSE 2.22, rho 0.10 | RMSE 1.75, rho 0.58 |
+| TSA41 | RMSE 2.37, rho -0.09 | RMSE 2.21, rho 0.26 | RMSE 1.91, rho 0.59 |
+
+In-sample R2 is 0.002 for potential size and ignition weather, 0.150 with the ex-ante containment
+covariates, and 0.429 with duration. The ex-ante signal is carried by the response type and the
+cause: against a Full response, a Modified response adds 1.45 log units and a person-caused fire
+subtracts 1.53 log units. Distance to the nearest road contributes little on its own.
+
+Containment information therefore explains recorded sizes that potential size and ignition weather
+do not, but the public record supplies only response type, cause, and an administrative duration.
+Response time and crew or aircraft availability are not in the service and remain untested.
+
 ## Scope change
 
 P164.9 was opened as a multi-year weather calibration on one unit. It now covers the five-TSA
@@ -123,7 +160,7 @@ change; whether the task is retitled or split is a maintainer decision.
 
 ## Not done
 
-- per-fire containment information (response time, access, crew and aircraft availability);
+- response time and crew or aircraft availability, which the incident service does not record;
 - a fire-weather record that spans the 1950-2024 historical period at the scale of the fire;
 - suppression that can differ by unit;
 - matched observed external benchmark with suppression and start perimeter;
@@ -133,8 +170,9 @@ change; whether the task is retitled or split is a maintainer decision.
 
 ## Next bounded move
 
-Add per-fire containment covariates to the paired replay sample and test whether they explain the
-recorded sizes that potential size and ignition weather do not. The manuscript's current diagnosis
-that the growth stage carries the unit error is superseded by the replay evidence and must be
-revised before the paper is submitted. Do not revert to the earlier inputs to make the result look
+Acquire response time and suppression-capacity records for the paired fires, since the public
+incident service carries only response type and cause. Until then the containment explanation rests
+on a response-type and cause signal that is real but small. The manuscript's current diagnosis that
+the growth stage carries the unit error is superseded by the replay evidence and must be revised
+before the paper is submitted. Do not revert to the earlier inputs to make the result look
 better.
