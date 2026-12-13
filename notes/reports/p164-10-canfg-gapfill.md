@@ -118,7 +118,9 @@ The same 341 matched ignitions, dates, window, and rain rules were replayed on t
 mosaic (`aoi/v2/replay/replay-canfg.json`, `aoi/v2/control/canfg-replay-comparison.json`). No fire
 touched the window border in either replay, so neither sample is censored.
 
-The fill places 86 more fires: 251 of 341 under the VRI mask, 337 of 341 after it.
+The fill places 86 more fires: 251 of 341 under the VRI mask, 337 of 341 after it. The comparison
+below matches the two replays on fire number and year, which collapses seven duplicate keys, so its
+counts are 250 and 330 rather than 251 and 337.
 
 | Subset | Mask | n | Recorded median (ha) | Modelled median (ha) | Median ratio | Log-size correlation | At the floor |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
