@@ -511,8 +511,10 @@ items are enhancements and maintenance.
   perimeter record covers 1950-2024. Target: P164.9.
 - **Unit-level suppression.** `open`. The retention parameters are global by construction. Target:
   P164.9.
-- **Matched external benchmark.** `open`. No observed external benchmark with suppression and start
-  perimeter. Target: P164.3 or later.
+- **Matched external benchmark.** `blocked`. No observed external benchmark with suppression and
+  start perimeter, and P164.3 is paused. `notes/reports/p165-closeout.md` lists the resume
+  conditions and `notes/reports/p177-containment-protocol.md` requires the validation protocol on
+  free-burn evidence. Target: P164.3 after the pause lifts.
 - **Archive release.** `blocked`. The reproduction archive is private, with no DOI and no licence
   sign-off. Target: maintainer decision.
 - **Task scope.** `open`. P164.9 has grown past its title; retitle or split is a maintainer

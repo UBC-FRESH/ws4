@@ -4951,6 +4951,11 @@ model with fitted hazard slopes, leave-one-unit-out evaluation, and an error dec
 evidence is `notes/reports/p164-9-aoi-artifact-control.md`. Whether P164.9 is retitled or split is
 an open maintainer decision; the task issue records the same scope change.
 
+Task note (2026-12-13): P164.3 stays paused. Its resume conditions are recorded in
+`notes/reports/p165-closeout.md` (a daily WS4 driver over the 20-case corpus, an independent
+hourly/FBP depth case, or a probabilistic calibration contract) and in
+`notes/reports/p177-containment-protocol.md` (apply the validation protocol to free-burn evidence).
+
 Acceptance:
 
 - Benchmark envelopes, tier gates, and their sources are recorded.
