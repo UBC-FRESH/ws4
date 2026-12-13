@@ -168,6 +168,39 @@ change; whether the task is retitled or split is a maintainer decision.
 - clean-host raw-to-result rerun;
 - public archive, DOI, and licence sign-off.
 
+## Ignition-date potential sample
+
+The note's next move asked for a potential sample whose start days follow the observed ignition
+dates. It was built with the same design as the danger-weighted sample: 3,000 ignitions per unit,
+rain pause, 30-day cap (`aoi/v2/potential/ignition.json`, `aoi/v2/control/loo-ignition.json`,
+`aoi/v2/control/decomposition-ignition.json`).
+
+| Sample | Median potential (ha) | p90 (ha) | At the floor | Start FWI median | FWI below 5 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| danger-weighted | 812.5 | 18,976.3 | 13.2% | 10.8 | 0.1% |
+| ignition-date | 6.2 | 925.0 | 71.1% | 0.6 | 84.4% |
+
+Leave-one-unit-out held-out median ratios and pooled training distances:
+
+| Unit | Danger-weighted | Ignition-date | Paired replay |
+| --- | ---: | ---: | ---: |
+| TSA08 | 0.40 (d 0.40) | 0.039 (d 3.92) | 0.04 (d 0.20) |
+| TSA16 | 0.39 (d 0.50) | 0.044 (d 4.28) | 0.46 (d 0.29) |
+| TSA24 | 1.23 (d 0.49) | 0.104 (d 5.69) | 11.43 (d 0.18) |
+| TSA40 | 2.15 (d 0.18) | 0.065 (d 6.10) | 0.72 (d 0.25) |
+| TSA41 | 1.09 (d 0.51) | 0.069 (d 5.24) | 2.16 (d 0.35) |
+
+With observed ignition dates the potential fires are 10 to 25 times smaller than the observed
+medians (potential/observed 0.04 to 0.10) and the fitted retention factor is exactly 1.00 in every
+unit, because suppression can only shrink a fire that is already at the raster floor for 71 percent
+of the sample. The pooled training distance rises from 0.18-0.51 to 3.92-6.10.
+
+The synthetic-sample route therefore fails under both start-day rules and in opposite directions:
+danger weighting over-produces by 4 to 15 times and the retention model shrinks the result;
+ignition dates under-produce by 10 to 25 times and the retention model is inert. The paired replay
+is the only design whose fit matches the pooled record, and it shows that the modelled size of a
+real ignition carries no information about the recorded size.
+
 ## Response time and suppression capacity: documented no-go
 
 The next bounded move asked for response time and suppression-capacity records for the paired
@@ -204,10 +237,11 @@ material were checked against `aoi/v2/replay/*.json`.
 
 ## Next bounded move
 
-The public record cannot supply response time or suppression capacity, so the containment
-explanation stays directional: response type and cause carry a real but small signal, and the
-public proxies for response priority and mitigation add nothing beyond them. The next modelling
-move that does not depend on unavailable data is a potential sample whose start days follow the
-observed ignition dates instead of the fire-danger maximum, followed by the same leave-one-unit-out
-fit, so that the synthetic-sample result can be compared with the paired replay. Do not revert to
-the earlier inputs to make the result look better.
+The start-day experiment is done and closes the synthetic-sample route. The remaining open
+question is whether any per-fire information can rank recorded sizes within a unit. The paired
+replay and the containment test say the public record cannot: response type and cause carry a real
+but small signal, and the public proxies for response priority and mitigation add nothing beyond
+them. Further modelling without response time and suppression capacity is therefore unlikely to
+move the result; the next step is a data request to the BC Wildfire Service for those records, or a
+decision to publish the diagnostic result as it stands. Do not revert to the earlier inputs to make
+the result look better.
