@@ -603,6 +603,10 @@ class GrowthConfig:
         Accumulated precipitation threshold for a hard stop. Default None preserves free burn.
     fire_stopping_window_min : float, optional
         Rolling accumulation window in minutes (default 7200, five days).
+    rain_pauses_spread : bool, optional
+        Treat the precipitation threshold as a pause instead of a permanent stop: a rained-out
+        front waits for the next weather step whose rolling window is below the threshold and then
+        continues. Default False preserves the hard stop.
     wind_grids : dict of int to WindNinjaGrid or None, optional
         Spatial wind inputs keyed by domain-average direction. They require
         ``weather_steps`` and select the nearest direction grid for each step.
@@ -632,6 +636,7 @@ class GrowthConfig:
     wet_required_mm: float = 0.75
     fire_stopping_precipitation_mm: float | None = None
     fire_stopping_window_min: float = 7200.0
+    rain_pauses_spread: bool = False
     wind_grids: dict[int, WindNinjaGrid] | None = None
     wind_multiplier: float = 1.0
     head_ros_multiplier: float = 1.0
@@ -1585,6 +1590,19 @@ def _grow_fire_time_dependent(grid: SiteGrid, config: GrowthConfig) -> GrowthRes
         begin = bisect.bisect_left(starts, time_min - config.fire_stopping_window_min)
         return float(rain_cumulative[end] - rain_cumulative[begin]) >= threshold
 
+    def rain_resume_time(time_min: float) -> float | None:
+        """Return the first later weather step whose rolling window is below the threshold."""
+        threshold = config.fire_stopping_precipitation_mm
+        if threshold is None:
+            return None
+        for index in range(bisect.bisect_right(starts, time_min), len(starts)):
+            candidate = starts[index]
+            end = bisect.bisect_right(starts, candidate)
+            begin = bisect.bisect_left(starts, candidate - config.fire_stopping_window_min)
+            if float(rain_cumulative[end] - rain_cumulative[begin]) < threshold:
+                return float(candidate)
+        return None
+
     spotting = config.spotting
     rng = np.random.default_rng(spotting.seed) if spotting is not None else None
     spot_ignitions: list[SpotIgnition] = []
@@ -1609,7 +1627,7 @@ def _grow_fire_time_dependent(grid: SiteGrid, config: GrowthConfig) -> GrowthRes
             break
         if time > ignition[row, col] + 1e-12:
             continue
-        if rain_stopped(time):
+        if rain_stopped(time) and not config.rain_pauses_spread:
             break
         if spotting is not None and rng is not None:
             while time + 1e-9 >= next_spot_min:
@@ -1694,6 +1712,11 @@ def _grow_fire_time_dependent(grid: SiteGrid, config: GrowthConfig) -> GrowthRes
                 time,
                 step_index,
             )
+            if config.rain_pauses_spread and rain_stopped(arrival):
+                shifted = rain_resume_time(arrival)
+                if shifted is None:
+                    continue
+                arrival = shifted
             if (
                 math.isfinite(arrival)
                 and arrival <= config.max_time_min

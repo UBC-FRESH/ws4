@@ -653,3 +653,105 @@ def test_wet_interval_resets_depth_age() -> None:
 def test_wet_interval_must_be_positive() -> None:
     with pytest.raises(FireFuelError, match="wet_interval_min"):
         GrowthConfig(ignition_cells=((2, 2),), wet_interval_min=0.0)
+
+
+def _rain_weather(
+    dry_steps: int, rain_step: int, total_steps: int, rain_mm: float
+) -> tuple[WeatherStep, ...]:
+    """Return a weather sequence with one wet step and dry steps around it."""
+    steps = []
+    for index in range(total_steps):
+        steps.append(
+            WeatherStep(
+                start_min=float(index * 60),
+                wind_kmh=0.0,
+                wind_direction_deg=0.0,
+                ffmc=90.0,
+                bui=60.0,
+                relative_humidity_percent=40.0,
+                precipitation_mm=rain_mm if index == rain_step else 0.0,
+            )
+        )
+    return tuple(steps)
+
+
+def test_rain_pauses_spread_resumes_after_the_rain() -> None:
+    grid = make_grid(rows=201, cols=201)
+    weather = _rain_weather(dry_steps=3, rain_step=3, total_steps=30, rain_mm=20.0)
+    stopped = grow_fire(
+        grid,
+        GrowthConfig(
+            ignition_cells=((100, 100),),
+            max_time_min=1800.0,
+            snapshot_interval_min=60.0,
+            weather_steps=weather,
+            fire_stopping_precipitation_mm=12.7,
+            fire_stopping_window_min=120.0,
+        ),
+    )
+    paused = grow_fire(
+        grid,
+        GrowthConfig(
+            ignition_cells=((100, 100),),
+            max_time_min=1800.0,
+            snapshot_interval_min=60.0,
+            weather_steps=weather,
+            fire_stopping_precipitation_mm=12.7,
+            fire_stopping_window_min=120.0,
+            rain_pauses_spread=True,
+        ),
+    )
+
+    assert stopped.burned_area_ha < 201 * 201 * 0.01
+    assert paused.burned_area_ha > stopped.burned_area_ha
+    assert float(np.max(paused.ignition_time_min[np.isfinite(paused.ignition_time_min)])) > 180.0
+
+
+def test_rain_pause_stops_when_no_dry_step_remains() -> None:
+    grid = make_grid(rows=21, cols=21)
+    weather = _rain_weather(dry_steps=3, rain_step=3, total_steps=8, rain_mm=20.0)
+    weather = tuple(
+        step
+        if index < 4
+        else WeatherStep(
+            start_min=step.start_min,
+            wind_kmh=step.wind_kmh,
+            wind_direction_deg=step.wind_direction_deg,
+            ffmc=step.ffmc,
+            bui=step.bui,
+            relative_humidity_percent=step.relative_humidity_percent,
+            precipitation_mm=20.0,
+        )
+        for index, step in enumerate(weather)
+    )
+    stopped = grow_fire(
+        grid,
+        GrowthConfig(
+            ignition_cells=((10, 10),),
+            max_time_min=900.0,
+            snapshot_interval_min=60.0,
+            weather_steps=weather,
+            fire_stopping_precipitation_mm=12.7,
+            fire_stopping_window_min=120.0,
+        ),
+    )
+    paused = grow_fire(
+        grid,
+        GrowthConfig(
+            ignition_cells=((10, 10),),
+            max_time_min=900.0,
+            snapshot_interval_min=60.0,
+            weather_steps=weather,
+            fire_stopping_precipitation_mm=12.7,
+            fire_stopping_window_min=120.0,
+            rain_pauses_spread=True,
+        ),
+    )
+
+    assert paused.burned_area_ha == pytest.approx(stopped.burned_area_ha)
+
+
+def test_rain_pause_flag_defaults_to_the_hard_stop() -> None:
+    config = GrowthConfig(ignition_cells=((0, 0),))
+
+    assert config.rain_pauses_spread is False
