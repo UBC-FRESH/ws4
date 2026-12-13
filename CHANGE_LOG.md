@@ -5996,3 +5996,20 @@ tests: 129 passed. Dashboard: `OVERALL: GREEN`.
   `notes/reports/p164-13-psta-consistency.md`; archive `2559aaa`. Dashboard: **RED** on tests
   coverage 89.32% (pre-existing; coverage measures `scripts/` only); lint, format, types, validator,
   docs, and docstrings pass.
+
+## 2026-12-13
+
+- P164.11: built the ERA5-Land weather record for 1950-2024 at the model's 410 weather points, with
+  a full-season FWI spin-up for every year, and reran the ignition replay on it. The record is much
+  drier and calmer than the archive's corrected POWER grid: the 90th-percentile BUI is 55.2 against
+  26.9 and the 90th-percentile FWI 14.9 against 5.8. The replay's median modelled fire rises from
+  1,406.3 ha to 93,934.4 ha and the median ratio from 7.70 to 627.70, while the correlation with
+  the record stays near zero (0.012 and 0.053). Re-exporting the per-cell behaviour on the new
+  record raises the PSTA exact class agreement from 11.2 to 22.4 percent and the class correlation
+  from 0.245 to 0.358. The task also exposed a defect in the archive's weather grid: its bias
+  correction maps the POWER 13:00 series onto an Open-Meteo daily-mean reference, so the corrected
+  grid carries a daily-mean climate rather than a noon observation. The start-day comparison was not
+  rerun on the new record, so the task stays open. Evidence:
+  `notes/reports/p164-11-era5-land-weather.md`; archive `5f215d6`. Dashboard: **RED** on tests
+  coverage 89.32% (pre-existing; coverage measures `scripts/` only); lint, format, types, validator,
+  docs, and docstrings pass.

@@ -270,6 +270,8 @@ Working notes for WS4. Notes are living: update them in the same change set as t
   fuel grid, the fuel-type inventory audit, and the replay comparison on the gap-filled mask.
 - `reports/p164-12-resolution-sensitivity.md` — P164.12 effective-resolution table and the 250 m
   to 500 m replay sensitivity.
+- `reports/p164-11-era5-land-weather.md` — P164.11 ERA5-Land weather record, the weather-construction
+  defect it exposed, and the replay and PSTA comparisons on the new record.
 - `reports/p164-13-psta-consistency.md` — P164.13 per-cell behaviour export and the consistency
   check against the published PSTA head fire intensity classes.
 - `reports/p164-9-retention-model.md` — superseded TSA24-only retention model, temporal holdout,
