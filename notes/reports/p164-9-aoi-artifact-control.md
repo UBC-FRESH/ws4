@@ -67,7 +67,8 @@ ratio that differs by a factor of four between units, which is what the held-out
 ## Scope change
 
 P164.9 was opened as a multi-year weather calibration on one unit. It now covers the five-TSA
-artifact-controlled pipeline and the canonical manuscript. The roadmap section records the same
+artifact-controlled pipeline and the canonical manuscript. The canonical manuscript targets the
+Canadian Journal of Forest Research and is not submitted. The roadmap section records the same
 change; whether the task is retitled or split is a maintainer decision.
 
 ## Not done

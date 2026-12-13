@@ -1,6 +1,7 @@
-> **SUPERSEDED 2026-11-25.** This portfolio note predates the unique-fire calibration, the
-> post-2018 comparison, and the FireSTARR TSA24 checks. Use `p164-9-retention-model.md` and the
-> current archive manifest. The 58-file hash count and failed-FireSTARR statements are historical.
+> **SUPERSEDED 2026-12-13.** This portfolio note predates the five-TSA artifact-controlled
+> pipeline. The current evidence is `notes/reports/p164-9-aoi-artifact-control.md`, and the paper
+> target is recorded there and in the manuscript plan. The 58-file hash count, the
+> Environmental Modelling & Software target, and the failed-FireSTARR statements are historical.
 
 # P164 manuscript portfolio
 
