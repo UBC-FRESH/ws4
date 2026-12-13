@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import numpy as np
@@ -11,6 +12,7 @@ from ws4.opt.engine import OptimizeConfig, Optimizer
 from ws4.opt.model2_index import CandidateIndex
 from ws4.opt.model2_trajectory import (
     BlockAccountState,
+    MoveTerm,
     SplicedTimeline,
     StateObjective,
     TrackTrajectory,
@@ -245,3 +247,110 @@ def test_candidate_index_refuses_an_unknown_version(tmp_path: Path) -> None:
     )
     with pytest.raises(ValueError, match="unsupported candidate index version"):
         CandidateIndex.load(path)
+
+
+def test_rows_delta_and_commit_match_set_block(simulator: Simulator, blocks: list[int]) -> None:
+    """Pricing a change without committing, then committing, equals applying it directly."""
+    trajectory = TrackTrajectory.build(simulator, YEARS, ACCOUNTS)
+    direct = BlockAccountState(trajectory, blocks, ACCOUNTS, years=YEARS, period_width=1)
+    batched = BlockAccountState(trajectory, blocks, ACCOUNTS, years=YEARS, period_width=1)
+    change = {blocks[0]: (("CC", 0),)}
+
+    direct.set_block(blocks[0], (("CC", 0),))
+
+    delta_state, delta_event = batched.rows_delta(change)
+    batched.period_totals += delta_state + delta_event
+    batched.commit(change)
+
+    assert np.allclose(batched.period_totals, direct.period_totals)
+    assert np.allclose(batched.state, direct.state)
+    assert np.allclose(batched.event_state, direct.event_state)
+
+
+def test_a_rejected_move_leaves_the_pages_untouched(
+    state: BlockAccountState, blocks: list[int]
+) -> None:
+    """Pricing a candidate and then dropping it restores the totals and never writes a row."""
+    before_totals = state.period_totals.copy()
+    before_rows = state.state.copy()
+
+    delta_state, delta_event = state.rows_delta({blocks[0]: (("CC", 0),)})
+    state.period_totals += delta_state + delta_event
+    state.period_totals -= delta_state + delta_event
+
+    assert np.allclose(state.period_totals, before_totals)
+    assert np.allclose(state.state, before_rows)
+
+
+class _BlockPenalty:
+    """A move term that charges a penalty whenever one block carries a treatment."""
+
+    def __init__(self, block: int, penalty: float) -> None:
+        self.block = block
+        self.penalty = penalty
+        self.assigned = False
+        self.prices = 0
+        self.commits = 0
+
+    def value(self) -> float:
+        """Return the current penalty."""
+        return self.penalty if self.assigned else 0.0
+
+    def price(self, changes: Mapping[int, Sequence[tuple[str, int]] | None]) -> float:
+        """Return the penalty if ``changes`` were applied, without applying them."""
+        self.prices += 1
+        assigned = self.assigned
+        if self.block in changes:
+            assigned = changes[self.block] is not None
+        return self.penalty if assigned else 0.0
+
+    def commit(self, changes: Mapping[int, Sequence[tuple[str, int]] | None]) -> None:
+        """Apply the accepted change to the term."""
+        self.commits += 1
+        if self.block in changes:
+            self.assigned = changes[self.block] is not None
+
+
+def test_a_move_term_joins_the_objective_and_follows_the_schedule(
+    state: BlockAccountState, blocks: list[int]
+) -> None:
+    """The term is priced on every move, committed on acceptance, and matches the result."""
+    candidates = {block: [(("CC", 0),), (("CC", 1),)] for block in blocks}
+    term = _BlockPenalty(blocks[0], penalty=1_000.0)
+
+    schedule, objective = run_state_sa(
+        state,
+        candidates,
+        _targets(),
+        iterations=40,
+        seed=5,
+        warmup_iterations=5,
+        move_term=term,
+    )
+
+    assert term.prices > 0
+    assert term.commits <= term.prices
+    assert term.assigned == (blocks[0] in schedule)
+    assert objective >= term.value()
+
+    again = _BlockPenalty(blocks[0], penalty=1_000.0)
+    schedule_again, objective_again = run_state_sa(
+        state,
+        candidates,
+        _targets(),
+        iterations=40,
+        seed=5,
+        warmup_iterations=5,
+        move_term=again,
+    )
+    assert schedule_again == schedule
+    assert objective_again == objective
+
+
+def test_the_move_term_protocol_is_satisfied_by_a_term() -> None:
+    """The documented protocol is the one a term implements."""
+    term: MoveTerm = _BlockPenalty(1, penalty=1.0)
+    assert term.value() == 0.0
+    assert term.price({1: None}) == 0.0
+    term.commit({1: (("CC", 0),)})
+    assert term.value() == 1.0

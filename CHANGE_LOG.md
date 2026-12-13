@@ -5948,3 +5948,18 @@ tests: 129 passed. Dashboard: `OVERALL: GREEN`.
 - Documentation: the default engine is documented at the top of `docs/reference/optimizer.rst`, and
   in the quickstart, the documentation home, `docs/reference/index.rst`, `docs/llms.txt` and
   `README.md`.
+
+## 2026-12-13
+
+- `BlockAccountState` gains `rows_delta` and `commit`: a candidate change set is priced against the
+  resident pages without writing them, and an accepted one is written in one pass. `run_state_sa`
+  now prices every move that way, so a rejected move costs one array subtraction instead of
+  re-pricing the blocks it touched.
+- `run_state_sa` and `run_state_watch` take an optional `move_term` (`MoveTerm`): an incremental
+  term with `value()`, `price(changes)` and `commit(changes)` whose penalty joins the objective and
+  which is committed only when the move is accepted. This is the hook a spatial term needs to ride
+  the fast path; the `wbi_birds` block model is the reference implementation of the pattern.
+- Measured on TSA 23 (213,750 blocks, 20,000 iterations): 0.745 -> 0.705 ms per iteration for the
+  resident-page part. The larger win is for terms whose rejection would otherwise be re-priced.
+- The rewrite changes the arithmetic order, so a seed no longer reproduces a pre-change trajectory
+  exactly; a given seed is still deterministic.

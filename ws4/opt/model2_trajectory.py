@@ -12,10 +12,10 @@ from __future__ import annotations
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Sequence
+    from collections.abc import Collection, Mapping, Sequence
 
     from ..sim.engine import Simulator
 
@@ -545,6 +545,52 @@ class BlockAccountState:
         self.state[:, index, :] = current_state
         self.event_state[:, index, :] = current_event
 
+    def rows_delta(
+        self, changes: Mapping[int, Sequence[tuple[str, int]] | None]
+    ) -> tuple[Any, Any]:
+        """Return the period-total change a set of block reassignments would make.
+
+        The current rows are read straight from the resident pages and only the new options
+        are priced, so a rejected move costs nothing to undo.
+
+        Parameters
+        ----------
+        changes : mapping of int to sequence of (str, int) or None
+            The candidate assignment per block; ``None`` clears the block.
+
+        Returns
+        -------
+        tuple of (numpy.ndarray, numpy.ndarray)
+            The state-row and event-row deltas, shaped ``(periods, accounts)``.
+        """
+        import numpy as np
+
+        delta_state = np.zeros((self.periods, len(self.accounts)), dtype=np.float64)
+        delta_event = np.zeros((self.periods, len(self.accounts)), dtype=np.float64)
+        for block, events in changes.items():
+            index = self.block_index[int(block)]
+            new_state, new_event = self._row_for(int(block), events or ())
+            delta_state += new_state - self.state[:, index, :]
+            delta_event += new_event - self.event_state[:, index, :]
+        return delta_state, delta_event
+
+    def commit(self, changes: Mapping[int, Sequence[tuple[str, int]] | None]) -> None:
+        """Write already-priced changes into the resident pages and totals.
+
+        Parameters
+        ----------
+        changes : mapping of int to sequence of (str, int) or None
+            The accepted assignment per block; ``None`` clears the block.
+        """
+        for block, events in changes.items():
+            index = self.block_index[int(block)]
+            new_state, new_event = self._row_for(int(block), events or ())
+            self.state_totals += new_state - self.state[:, index, :]
+            self.event_totals += new_event - self.event_state[:, index, :]
+            self.state[:, index, :] = new_state
+            self.event_state[:, index, :] = new_event
+        self._project()
+
     def set_schedule(self, schedule: dict[int, tuple[tuple[str, int], ...]]) -> None:
         """Apply a complete schedule to the resident state.
 
@@ -580,6 +626,49 @@ def state_objective(state: BlockAccountState, targets: Sequence[Any]) -> float:
     return StateObjective(state, targets).value()
 
 
+class MoveTerm(Protocol):
+    """An incremental term priced alongside the resident pages.
+
+    A move term owns state that the resident pages cannot hold - adjacency, patch
+    membership, a spatial response surface - and prices a candidate change set without
+    committing it, so a rejected move costs nothing to undo.
+
+    Implementations must keep :meth:`price` free of side effects.
+    """
+
+    def value(self) -> float:
+        """Return the term's current penalty contribution.
+
+        Returns
+        -------
+        float
+            The penalty the term contributes to the objective right now.
+        """
+
+    def price(self, changes: Mapping[int, Sequence[tuple[str, int]] | None]) -> float:
+        """Return the penalty contribution if ``changes`` were applied.
+
+        Parameters
+        ----------
+        changes : mapping of int to sequence of (str, int) or None
+            The candidate assignment per block; ``None`` clears the block.
+
+        Returns
+        -------
+        float
+            The penalty contribution of the candidate, without applying it.
+        """
+
+    def commit(self, changes: Mapping[int, Sequence[tuple[str, int]] | None]) -> None:
+        """Apply ``changes`` to the term's own state.
+
+        Parameters
+        ----------
+        changes : mapping of int to sequence of (str, int) or None
+            The accepted assignment per block; ``None`` clears the block.
+        """
+
+
 def run_state_sa(
     state: BlockAccountState,
     candidates: Any,  # noqa: ANN401
@@ -599,6 +688,7 @@ def run_state_sa(
     initial: dict[int, tuple[tuple[str, int], ...]] | None = None,
     on_step: Callable[[int, BlockAccountState, float], None] | None = None,
     max_seconds: float | None = None,
+    move_term: MoveTerm | None = None,
 ) -> tuple[dict[int, tuple[tuple[str, int], ...]], float]:
     """Run a small SA loop over compact block option indices using resident pages.
 
@@ -639,6 +729,9 @@ def run_state_sa(
 
     max_seconds : float or None, optional
         Wall-clock cap; the search stops early once it is reached.
+    move_term : MoveTerm or None, optional
+        An incremental term priced alongside the resident pages; its penalty joins the
+        objective and it is committed only when the move is accepted.
 
     Returns
     -------
@@ -663,6 +756,8 @@ def run_state_sa(
         state.set_schedule(schedule)
     calculator = StateObjective(state, targets)
     current = calculator.value()
+    if move_term is not None:
+        current += move_term.value()
     best = current
     best_schedule = dict(schedule)
     temp = temperature
@@ -680,29 +775,18 @@ def run_state_sa(
         return rng.choice(candidates[block])
 
     def random_move() -> dict[int, tuple[tuple[str, int], ...] | None]:
-        """Diversify with single-block assignments or a bounded LNS move."""
+        """Propose a single-block assignment or a bounded LNS move."""
         use_lns = bool(schedule) and lns_weight > 0.0 and rng.random() < lns_weight
         if use_lns:
             count = max(1, int(len(schedule) * lns_destroy))
             count = min(count, lns_max_destroy, len(schedule))
             changed = rng.sample(list(schedule), count)
-            previous: dict[int, tuple[tuple[str, int], ...] | None] = {
-                block: schedule[block] for block in changed
-            }
-            for block in changed:
-                chain = option(block)
-                schedule[block] = chain
-                state.set_block(block, chain)
-            return previous
+            return {block: option(block) for block in changed}
         block = rng.choice(blocks)
-        previous = {block: schedule.get(block)}
-        chain = option(block)
-        schedule[block] = chain
-        state.set_block(block, chain)
-        return previous
+        return {block: option(block)}
 
     def mixed_move() -> dict[int, tuple[tuple[str, int], ...] | None]:
-        """Apply one weighted toggle/shift/swap/LNS move."""
+        """Propose one weighted toggle/shift/swap/LNS move."""
         operator = (
             rng.choices(operator_names, weights=operator_weights, k=1)[0]
             if sum(operator_weights) > 0.0
@@ -712,24 +796,10 @@ def run_state_sa(
             count = max(1, int(len(schedule) * lns_destroy))
             count = min(count, lns_max_destroy, len(schedule))
             changed = rng.sample(list(schedule), count)
-            previous: dict[int, tuple[tuple[str, int], ...] | None] = {
-                block: schedule[block] for block in changed
-            }
-            for block in changed:
-                chain = option(block)
-                schedule[block] = chain
-                state.set_block(block, chain)
-            return previous
+            return {block: option(block) for block in changed}
         if operator == "swap" and len(schedule) >= 2:
             first, second = rng.sample(list(schedule), 2)
-            previous = {
-                first: schedule[first],
-                second: schedule[second],
-            }
-            schedule[first], schedule[second] = schedule[second], schedule[first]
-            state.set_block(first, schedule[first])
-            state.set_block(second, schedule[second])
-            return previous
+            return {first: schedule[second], second: schedule[first]}
         if operator == "shift" and schedule:
             shifted: int | None = None
             if index is not None:
@@ -745,43 +815,42 @@ def run_state_sa(
                     if index is None or index.option_count(candidate_block) > 1
                 ]
                 shifted = rng.choice(assigned) if assigned else rng.choice(list(schedule))
-            previous = {shifted: schedule[shifted]}
-            chain = option(shifted)
-            schedule[shifted] = chain
-            state.set_block(shifted, chain)
-            return previous
+            return {shifted: option(shifted)}
         toggled = rng.choice(blocks)
         old = schedule.get(toggled)
-        previous = {toggled: old}
         if old is not None and rng.random() < 0.5:
-            schedule.pop(toggled, None)
-            state.set_block(toggled, ())
-        else:
-            chain = option(toggled)
-            schedule[toggled] = chain
-            state.set_block(toggled, chain)
-        return previous
+            return {toggled: None}
+        return {toggled: option(toggled)}
 
     warmup = max(0, min(warmup_iterations, iterations))
     started = time.monotonic()
     for iteration in range(1, iterations + 1):
         if max_seconds is not None and time.monotonic() - started > max_seconds:
             break
-        previous = random_move() if iteration <= warmup else mixed_move()
+        changes = random_move() if iteration <= warmup else mixed_move()
+        # Price the candidate against the resident pages without writing it, so a
+        # rejected move costs one array subtraction instead of a re-pricing pass.
+        delta_state, delta_event = state.rows_delta(changes)
+        state.period_totals += delta_state + delta_event
         candidate = calculator.value()
+        if move_term is not None:
+            candidate += move_term.price(changes)
         delta = candidate - current
         if delta <= 0.0 or rng.random() < math.exp(-delta / max(temp, 1e-12)):
             current = candidate
+            state.commit(changes)
+            if move_term is not None:
+                move_term.commit(changes)
+            for block, chain in changes.items():
+                if chain is None:
+                    schedule.pop(block, None)
+                else:
+                    schedule[block] = chain
             if candidate < best:
                 best = candidate
                 best_schedule = dict(schedule)
         else:
-            for block, old in previous.items():
-                if old is None:
-                    schedule.pop(block, None)
-                else:
-                    schedule[block] = old
-                state.set_block(block, old or ())
+            state.period_totals -= delta_state + delta_event
         if on_step is not None:
             on_step(iteration, state, best)
         temp *= cooling
@@ -839,6 +908,7 @@ def run_state_watch(
     lns_max_destroy: int = 64,
     max_seconds: float | None = None,
     seed: int = 1,
+    move_term: MoveTerm | None = None,
 ) -> dict[str, Any]:
     """Run the resident-state SA and paint target windows from the period pages.
 
@@ -880,6 +950,8 @@ def run_state_watch(
         Wall-clock cap for the search.
     seed : int, optional
         Random seed for the search.
+    move_term : MoveTerm or None, optional
+        An incremental term priced alongside the resident pages.
         Maximum blocks destroyed.
 
     Returns
@@ -954,6 +1026,7 @@ def run_state_watch(
             lns_weight=lns_weight,
             lns_destroy=lns_destroy,
             lns_max_destroy=lns_max_destroy,
+            move_term=move_term,
         )
         view.best_objective = objective
         view.best_values = state_values(state)
