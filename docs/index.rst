@@ -8,6 +8,12 @@ fragments are the decision units, blocks aggregate them at runtime, and adjacenc
 structure, and road access are enforced inside simulation and optimization rather than
 allocated after the fact.
 
+.. note::
+
+   **Solver fast path.** ``ws4 optimize`` runs the resident-state simulated annealing engine
+   (``--engine state-sa``) by default - roughly twenty times faster per iteration than the legacy
+   ``sa`` engine, and re-verified against the exact objective. See :doc:`reference/optimizer`.
+
 Who Is This Documentation For?
 ==============================
 

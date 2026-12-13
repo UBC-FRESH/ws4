@@ -67,7 +67,7 @@ def run_sensitivity(run: Path, targets: Path) -> dict[str, object]:
     for row in frame.to_dict(orient="records"):
         account = str(row["account"])
         period_value = row.get("period")
-        period = int(period_value) if pd.notna(period_value) else None
+        period = int(period_value) if period_value is not None and pd.notna(period_value) else None
         target = index.get((account, period))
         value = float(row["value"])
         minimum = float(row["minimum"]) if pd.notna(row["minimum"]) else None

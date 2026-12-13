@@ -156,26 +156,37 @@ it found:
    printf 'weights: {}\n' > tmp/getting-started/weights.yaml
    ws4 optimize --dataset tmp/getting-started/compiled \
                 --targets tmp/getting-started/targets.yaml \
-                --years 5 --time-limit 00:00:05 --seed 1 --threads 1 \
+                --years 5 --time-limit 00:00:05 --seed 1 \
                 --out tmp/getting-started/opt
 
-It writes ``schedule.csv``, ``summary.json``, the account and product values for the incumbent, the
-target report, and the telemetry log. The summary here is:
+``ws4 optimize`` defaults to the resident-state engine (``--engine state-sa``), the fastest stable
+solver path; see :doc:`../reference/optimizer`. It writes ``schedule.csv``, ``summary.json``, the
+account and product values for the incumbent, and the target report. The summary here is:
 
 .. code-block:: text
 
-   incumbent_objective: 0.0
-   blocks_scheduled: 0
+   objective: 0.0
+   penalty: 0.0
+   evaluations: 501
    iterations: 500
-   metaheuristic: sa
+   blocks: 2
+   engine: state-sa
+   years: 5
+   period_width: 1
+   verified_objective: 0.0
+   exact_match: True
    seed: 1
-   status: ok
+   max_seconds: 5.0
 
 .. note::
 
    The incumbent is an **empty schedule**: leaving the stand alone holds ``feature.Volume`` at 700,
    which meets the floor, and no treatment can beat a penalty of zero. On a two-block landscape that
    is the whole answer — the point of the walkthrough is the plumbing, not the search.
+
+   ``exact_match`` is the fast path re-pricing its own answer with the exact objective. ``--threads``
+   and the other parallel-search options do not apply to the state engine; pass ``--engine sa`` for
+   the legacy metaheuristics and for ``--mip-bound``/``--lp-bound``.
 
    Weights belong to each target (``min_weight`` and ``max_weight``), and ``ws4 calibrate``
    rescales them for you (see :doc:`../howto/write-targets`). ``ws4 optimize`` also accepts a

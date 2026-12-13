@@ -4,6 +4,9 @@
 
 ## Start here
 
+- [Optimizer](reference/optimizer.html): `ws4 optimize` defaults to the resident-state engine
+  (`--engine state-sa`); the legacy engines are opt-in.
+
 - [Home](index.html): the documentation home, with the quick-navigation table.
 - [Getting started](getting-started/index.html): installation, and the two walkthroughs.
 - [Quickstart: the command line](getting-started/quickstart.html): compile, simulate, target, search, watch.

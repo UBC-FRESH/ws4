@@ -44,3 +44,11 @@ ws4 simulate --dataset build/compiled --schedule schedules/baseline.csv --years 
 # Optimize using weighted goal programming (metaheuristic)
 ws4 optimize --dataset build/compiled --targets config/targets.yaml --weights config/weights.yaml --threads 32 --time-limit 02:00:00 --out out/runA
 ```
+
+## Solver fast path
+
+`ws4 optimize` defaults to `--engine state-sa`, the resident-state simulated annealing engine: about
+twenty times faster per iteration than the legacy `sa` engine, and every run re-prices its own answer
+with the exact objective (`exact_match` in the summary). Pass `--engine sa|tabu|ils|threshold` for the
+legacy metaheuristics, and `--engine sa` when you need `--mip-bound`/`--lp-bound`. See
+`docs/reference/optimizer.rst`.

@@ -509,6 +509,8 @@ def test_optimize_accepts_an_sdmd_store(tmp_path: Path) -> None:
     out = tmp_path / "run"
     result = run_ws4(
         "optimize",
+        "--engine",
+        "sa",
         "--dataset",
         str(dataset),
         "--targets",

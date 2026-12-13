@@ -950,6 +950,9 @@ def test_optimize_command_records_a_mip_bound(tmp_path: Path) -> None:
             "00:00:10",
             "--threads",
             "1",
+            # the relaxation bound is a legacy-engine feature; state-sa is the default
+            "--engine",
+            "sa",
             "--mip-bound",
         ],
     )
@@ -957,6 +960,34 @@ def test_optimize_command_records_a_mip_bound(tmp_path: Path) -> None:
     summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
     assert summary["bound_status"] == "optimal"
     assert summary["gap"] >= 0.0
+
+
+def test_the_state_engine_refuses_a_relaxation_bound(tmp_path: Path) -> None:
+    """Asking the default engine for a bound fails loudly instead of ignoring it."""
+    dataset = build_canonical_dataset(
+        _FIXTURE / "recipe.xml", _FIXTURE / "fragments.csv", tmp_path / "compiled"
+    )
+    targets = tmp_path / "targets.yaml"
+    targets.write_text(
+        "targets:\n  - account: feature.Volume\n    period: 1\n    maximum: 500\n", encoding="utf-8"
+    )
+    result = CliRunner().invoke(
+        app,
+        [
+            "optimize",
+            "--dataset",
+            str(dataset),
+            "--targets",
+            str(targets),
+            "--out",
+            str(tmp_path / "opt"),
+            "--years",
+            "1",
+            "--mip-bound",
+        ],
+    )
+    assert result.exit_code != 0
+    assert "does not compute a relaxation bound" in result.output
 
 
 def test_the_thread_setting_pins_the_process_it_runs_in(tmp_path: Path) -> None:

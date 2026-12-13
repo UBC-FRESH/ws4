@@ -25,7 +25,8 @@ authority on mechanism; the how-to guides are the authority on tasks, and the gu
      - The read-only ``prices.v1`` scenario price-path table, its named paths, the
        base-relative comparison, and the ``not a forecast`` caveat.
    * - :doc:`optimizer`
-     - Targets and the objective, the operator registry, the metaheuristics, and the MIP bound.
+     - The default resident-state engine, targets and the objective, the operator registry, the
+       legacy metaheuristics, and the MIP bound.
    * - :doc:`spatial`
      - Block topology, patch metrics and size classes, edge contrast, and the opening rules.
    * - :doc:`roads`
