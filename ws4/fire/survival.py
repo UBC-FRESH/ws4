@@ -178,6 +178,12 @@ class RelativeSuppressionConfig:
     contained_exponent : float, optional
         Scaling of the contained median with potential size. Zero is independent;
         one is proportional (default 0).
+    escape_multiplier : float or None, optional
+        Median ratio of escaped area to the contained median for the same potential fire.
+        Requires ``contained_median_ha``; values below one are rejected so that an escaped
+        fire is never smaller than a contained one in median.
+    escape_multiplier_sigma : float or None, optional
+        Log-sigma of the escaped area around its median. Required with ``escape_multiplier``.
     """
 
     contained_fraction_median: float = 0.15
@@ -193,6 +199,8 @@ class RelativeSuppressionConfig:
     wind_weight: float = 0.1
     contained_median_ha: float | None = None
     contained_exponent: float = 0.0
+    escape_multiplier: float | None = None
+    escape_multiplier_sigma: float | None = None
 
     def __post_init__(self) -> None:
         """Validate the relative suppression parameters."""
@@ -230,6 +238,22 @@ class RelativeSuppressionConfig:
         object.__setattr__(self, "fwi_weight", _finite(self.fwi_weight, "fwi_weight"))
         object.__setattr__(self, "bui_weight", _finite(self.bui_weight, "bui_weight"))
         object.__setattr__(self, "wind_weight", _finite(self.wind_weight, "wind_weight"))
+        if self.escape_multiplier is not None:
+            if self.contained_median_ha is None:
+                raise FireFuelError("escape_multiplier requires contained_median_ha")
+            multiplier = _finite(self.escape_multiplier, "escape_multiplier")
+            if multiplier < 1.0:
+                raise FireFuelError("escape_multiplier must be at least one")
+            object.__setattr__(self, "escape_multiplier", multiplier)
+            if self.escape_multiplier_sigma is None:
+                raise FireFuelError("escape_multiplier requires escape_multiplier_sigma")
+            object.__setattr__(
+                self,
+                "escape_multiplier_sigma",
+                _positive(self.escape_multiplier_sigma, "escape_multiplier_sigma"),
+            )
+        elif self.escape_multiplier_sigma is not None:
+            raise FireFuelError("escape_multiplier_sigma requires escape_multiplier")
 
     def escape_probability(
         self,
@@ -346,7 +370,16 @@ def draw_relative_suppression(
         fuel_hazard=fuel_hazard,
     )
     escaped = rng.random() < probability
-    if escaped:
+    if escaped and config.escape_multiplier is not None and config.contained_median_ha is not None:
+        contained_median = (
+            config.contained_median_ha
+            * (max(potential, 1.0) / 1_000.0) ** config.contained_exponent
+        )
+        sigma = config.escape_multiplier_sigma or 0.0
+        area = contained_median * config.escape_multiplier * math.exp(sigma * rng.gauss(0.0, 1.0))
+        area = min(potential, config.escape_cap_ha, max(config.min_area_ha, area))
+        retained = min(1.0, max(1e-6, area / potential))
+    elif escaped:
         fraction = math.exp(
             math.log(config.escaped_fraction_median)
             + config.escaped_fraction_sigma * rng.gauss(0.0, 1.0)

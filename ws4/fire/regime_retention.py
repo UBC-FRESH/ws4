@@ -1,13 +1,11 @@
-"""Size-dependent retention model for the P164.9 multi-year calibration.
+"""Size-dependent retention and escape model for fire-regime calibration.
 
-The P164.8 model retained a fixed fraction of the potential fire size. That model
-cannot represent a historical distribution with a strong mode near 20-50 ha when
-the potential sample contains mostly much larger fires: it either collapses to the
-minimum support area or escapes to a large fraction of the potential size.
-
-This module keeps the escape hazard and the escaped-size component, but gives the
-contained component its own log-normal size distribution. The contained median can
-also scale weakly with potential size.
+The first version of this model let the escaped component be smaller than the contained
+component and fixed the escape-hazard slopes, which left the escape probability almost constant
+across fire weather and allowed a fit in which the component names did not match their effect.
+This version orders the components by construction: an escaped fire is a multiple of the
+contained median for the same potential fire, and the multiple is at least one. It also fits the
+escape-hazard slopes, so the probability of escape responds to duration and fire weather.
 """
 
 from __future__ import annotations
@@ -22,16 +20,20 @@ from .regime_calibration import PotentialFire, RegimeCalibrationError, RegimeMet
 CONTAINED_MEDIAN_HA_BOUNDS: Final[tuple[float, float]] = (6.25, 2_000.0)
 CONTAINED_SIGMA_BOUNDS: Final[tuple[float, float]] = (0.15, 1.5)
 CONTAINED_EXPONENT_BOUNDS: Final[tuple[float, float]] = (0.0, 1.0)
-ESCAPED_FRACTION_BOUNDS: Final[tuple[float, float]] = (0.01, 1.0)
-ESCAPED_SIGMA_BOUNDS: Final[tuple[float, float]] = (0.05, 0.6)
-ESCAPE_CAP_BOUNDS: Final[tuple[float, float]] = (5_000.0, 30_000.0)
-INTERCEPT_BOUNDS: Final[tuple[float, float]] = (-7.0, -3.0)
+ESCAPE_MULTIPLIER_BOUNDS: Final[tuple[float, float]] = (1.0, 50.0)
+ESCAPED_SIGMA_BOUNDS: Final[tuple[float, float]] = (0.05, 1.5)
+ESCAPE_CAP_BOUNDS: Final[tuple[float, float]] = (5_000.0, 500_000.0)
+INTERCEPT_BOUNDS: Final[tuple[float, float]] = (-8.0, -1.0)
+DURATION_WEIGHT_BOUNDS: Final[tuple[float, float]] = (0.0, 3.0)
+FWI_WEIGHT_BOUNDS: Final[tuple[float, float]] = (0.0, 3.0)
+BUI_WEIGHT_BOUNDS: Final[tuple[float, float]] = (0.0, 3.0)
+WIND_WEIGHT_BOUNDS: Final[tuple[float, float]] = (0.0, 3.0)
 MIN_AREA_HA: Final[float] = 6.25
 
 
 @dataclass(frozen=True)
 class RetentionParameters:
-    """Parameters of the size-dependent retention model.
+    """Parameters of the ordered retention and escape model.
 
     Parameters
     ----------
@@ -40,25 +42,38 @@ class RetentionParameters:
     contained_sigma : float
         Log-normal sigma of the contained area.
     contained_exponent : float
-        Scaling of contained median with potential area; zero is independent, one is
+        Scaling of the contained median with potential area; zero is independent, one is
         proportional.
-    escaped_fraction_median : float
-        Median retained fraction after escape.
-    escaped_fraction_sigma : float
-        Log-sigma of the escaped fraction.
+    escape_multiplier : float
+        Median ratio of escaped area to contained median area for the same potential fire.
+        One makes the two components equal in median; larger values make escape larger.
+    escaped_sigma : float
+        Log-sigma of the escaped area around its median.
     escape_cap_ha : float
-        Absolute escaped-area cap.
+        Absolute cap on escaped area.
     intercept : float
         Escape hazard logit intercept.
+    duration_weight : float
+        Escape logit slope on log(1 + active days).
+    fwi_weight : float
+        Escape logit slope on FWI above 10, per 10 points.
+    bui_weight : float
+        Escape logit slope on BUI above 50, per 50 points.
+    wind_weight : float
+        Escape logit slope on wind above 5 km/h, per 10 km/h.
     """
 
     contained_median_ha: float
     contained_sigma: float
     contained_exponent: float
-    escaped_fraction_median: float
-    escaped_fraction_sigma: float
+    escape_multiplier: float
+    escaped_sigma: float
     escape_cap_ha: float
     intercept: float
+    duration_weight: float
+    fwi_weight: float
+    bui_weight: float
+    wind_weight: float
 
     def __post_init__(self) -> None:
         """Validate all parameters against their bounds."""
@@ -66,10 +81,14 @@ class RetentionParameters:
             (self.contained_median_ha, "contained_median_ha", CONTAINED_MEDIAN_HA_BOUNDS),
             (self.contained_sigma, "contained_sigma", CONTAINED_SIGMA_BOUNDS),
             (self.contained_exponent, "contained_exponent", CONTAINED_EXPONENT_BOUNDS),
-            (self.escaped_fraction_median, "escaped_fraction_median", ESCAPED_FRACTION_BOUNDS),
-            (self.escaped_fraction_sigma, "escaped_fraction_sigma", ESCAPED_SIGMA_BOUNDS),
+            (self.escape_multiplier, "escape_multiplier", ESCAPE_MULTIPLIER_BOUNDS),
+            (self.escaped_sigma, "escaped_sigma", ESCAPED_SIGMA_BOUNDS),
             (self.escape_cap_ha, "escape_cap_ha", ESCAPE_CAP_BOUNDS),
             (self.intercept, "intercept", INTERCEPT_BOUNDS),
+            (self.duration_weight, "duration_weight", DURATION_WEIGHT_BOUNDS),
+            (self.fwi_weight, "fwi_weight", FWI_WEIGHT_BOUNDS),
+            (self.bui_weight, "bui_weight", BUI_WEIGHT_BOUNDS),
+            (self.wind_weight, "wind_weight", WIND_WEIGHT_BOUNDS),
         ):
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 raise RegimeCalibrationError(f"{field} must be a number")
@@ -89,11 +108,31 @@ class RetentionParameters:
             "contained_median_ha": self.contained_median_ha,
             "contained_sigma": self.contained_sigma,
             "contained_exponent": self.contained_exponent,
-            "escaped_fraction_median": self.escaped_fraction_median,
-            "escaped_fraction_sigma": self.escaped_fraction_sigma,
+            "escape_multiplier": self.escape_multiplier,
+            "escaped_sigma": self.escaped_sigma,
             "escape_cap_ha": self.escape_cap_ha,
             "intercept": self.intercept,
+            "duration_weight": self.duration_weight,
+            "fwi_weight": self.fwi_weight,
+            "bui_weight": self.bui_weight,
+            "wind_weight": self.wind_weight,
         }
+
+    def contained_median_for(self, potential_ha: float) -> float:
+        """Return the contained median area for one potential fire.
+
+        Parameters
+        ----------
+        potential_ha : float
+            Potential fire area in hectares.
+
+        Returns
+        -------
+        float
+            Median contained area in hectares.
+        """
+        scaled = (max(float(potential_ha), 1.0) / 1_000.0) ** self.contained_exponent
+        return float(self.contained_median_ha * scaled)
 
     def escape_probability(self, record: PotentialFire) -> float:
         """Return the escape probability for one potential fire.
@@ -110,10 +149,10 @@ class RetentionParameters:
         """
         logit = (
             self.intercept
-            + 0.5 * math.log1p(record.active_days)
-            + 0.2 * max(0.0, record.fwi - 10.0) / 10.0
-            + 0.1 * max(0.0, record.bui - 50.0) / 50.0
-            + 0.1 * max(0.0, record.wind_kmh - 5.0) / 10.0
+            + self.duration_weight * math.log1p(record.active_days)
+            + self.fwi_weight * max(0.0, record.fwi - 10.0) / 10.0
+            + self.bui_weight * max(0.0, record.bui - 50.0) / 50.0
+            + self.wind_weight * max(0.0, record.wind_kmh - 5.0) / 10.0
         )
         return 1.0 / (1.0 + math.exp(-logit))
 
@@ -156,19 +195,17 @@ def draw_retention(
         Escape state and final area.
     """
     potential = float(record.potential_ha)
+    contained_median = parameters.contained_median_for(potential)
     escaped = rng.random() < parameters.escape_probability(record)
     if escaped:
-        fraction = math.exp(
-            math.log(parameters.escaped_fraction_median)
-            + parameters.escaped_fraction_sigma * rng.gauss(0.0, 1.0)
+        area = (
+            contained_median
+            * parameters.escape_multiplier
+            * math.exp(parameters.escaped_sigma * rng.gauss(0.0, 1.0))
         )
-        area = min(parameters.escape_cap_ha, potential * min(1.0, max(1e-6, fraction)))
+        area = min(potential, parameters.escape_cap_ha, max(MIN_AREA_HA, area))
     else:
-        contained = math.exp(
-            math.log(parameters.contained_median_ha)
-            + parameters.contained_exponent * math.log(max(potential, 1.0) / 1_000.0)
-            + parameters.contained_sigma * rng.gauss(0.0, 1.0)
-        )
+        contained = contained_median * math.exp(parameters.contained_sigma * rng.gauss(0.0, 1.0))
         area = min(potential, max(MIN_AREA_HA, contained))
     return RetentionOutcome(escaped=escaped, target_area_ha=area)
 
@@ -201,7 +238,7 @@ def simulate_retention(
 
 
 def retention_candidates(seed: int, count: int = 1_000) -> tuple[RetentionParameters, ...]:
-    """Return deterministic log-uniform candidates inside the retention bounds.
+    """Return deterministic candidates inside the retention bounds.
 
     Parameters
     ----------
@@ -232,10 +269,14 @@ def retention_candidates(seed: int, count: int = 1_000) -> tuple[RetentionParame
             contained_median_ha=log_uniform(CONTAINED_MEDIAN_HA_BOUNDS),
             contained_sigma=uniform(CONTAINED_SIGMA_BOUNDS),
             contained_exponent=uniform(CONTAINED_EXPONENT_BOUNDS),
-            escaped_fraction_median=log_uniform(ESCAPED_FRACTION_BOUNDS),
-            escaped_fraction_sigma=uniform(ESCAPED_SIGMA_BOUNDS),
-            escape_cap_ha=uniform(ESCAPE_CAP_BOUNDS),
+            escape_multiplier=log_uniform(ESCAPE_MULTIPLIER_BOUNDS),
+            escaped_sigma=uniform(ESCAPED_SIGMA_BOUNDS),
+            escape_cap_ha=log_uniform(ESCAPE_CAP_BOUNDS),
             intercept=uniform(INTERCEPT_BOUNDS),
+            duration_weight=uniform(DURATION_WEIGHT_BOUNDS),
+            fwi_weight=uniform(FWI_WEIGHT_BOUNDS),
+            bui_weight=uniform(BUI_WEIGHT_BOUNDS),
+            wind_weight=uniform(WIND_WEIGHT_BOUNDS),
         )
         for _ in range(count)
     )
