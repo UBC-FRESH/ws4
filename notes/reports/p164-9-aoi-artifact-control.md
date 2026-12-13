@@ -209,6 +209,32 @@ ignition dates under-produce by 10 to 25 times and the retention model is inert.
 is the only design whose fit matches the pooled record, and it shows that the modelled size of a
 real ignition carries no information about the recorded size.
 
+## The burnable domain does not cover what burned
+
+The start-day result and the replay null have a common structural cause that is not suppression and
+not the start-day rule alone (`scripts/diagnose_ignition_fragmentation.py`,
+`aoi/v2/control/fragmentation.json`).
+
+- The mosaic's burnable mask is productive forest: 2,754,852 cells, 17.2 million ha, 54 percent of
+  the AOI. In a sample of VRI payloads, 48.6 percent of the land is mapped burnable, 11.2 percent is
+  vegetated but maps to a non-burnable fuel, 12.4 percent is vegetated with no leading species, and
+  27.8 percent is non-vegetated.
+- The recorded perimeters of the 25 largest events cover 4.28 million ha, of which only 12.8 percent
+  lies on burnable cells and 18.3 percent lies outside the AOI mask. Restricted to the part inside
+  the AOI, the median burnable share of a recorded perimeter is 19.6 percent, against 62 percent for
+  random squares of the same size; nine of the 25 are below 10 percent.
+- Of the 251 replayed ignition points, 92 are on non-burnable land inside the AOI and 2 are outside
+  it. Ten percent of the replays start more than 1 km from the recorded point.
+
+Both sides of the start-day experiment follow from this. The danger-weighted sample ignites only on
+burnable cells, the most flammable and best-connected land, so it over-produces. The ignition-date
+sample starts at real points that are often on excluded land, displaces the start, and then cannot
+cross the excluded matrix that the real fire crossed, so it under-produces.
+
+This reopens the replay interpretation. The zero correlation between modelled and recorded size is
+at least partly a representation error in the burnable domain, not only a containment effect. The
+containment test is unaffected: response type and cause still explain part of the record.
+
 ## Response time and suppression capacity: documented no-go
 
 The next bounded move asked for response time and suppression-capacity records for the paired
@@ -245,11 +271,14 @@ material were checked against `aoi/v2/replay/*.json`.
 
 ## Next bounded move
 
-The start-day experiment is done and closes the synthetic-sample route. The remaining open
-question is whether any per-fire information can rank recorded sizes within a unit. The paired
-replay and the containment test say the public record cannot: response type and cause carry a real
-but small signal, and the public proxies for response priority and mitigation add nothing beyond
-them. Further modelling without response time and suppression capacity is therefore unlikely to
-move the result; the next step is a data request to the BC Wildfire Service for those records, or a
-decision to publish the diagnostic result as it stands. Do not revert to the earlier inputs to make
-the result look better.
+The start-day experiment closes the synthetic-sample route, but the burnable-domain finding reopens
+the replay. The next test is to extend the burnable mask to the vegetated land the model currently
+excludes, assign FBP fuel types where the VRI attributes allow, and rerun the replay. The
+prediction is specific: the share of replay ignitions that must be displaced falls, the modelled
+sizes of the largest recorded fires rise, and the correlation between modelled and recorded size
+moves off zero. If it does not, the replay null is not a representation error and the containment
+reading stands.
+
+That test needs a maintainer instruction before it runs. Response time and suppression capacity
+remain unavailable in public data and are a separate data request. Do not revert to the earlier
+inputs to make the result look better.
