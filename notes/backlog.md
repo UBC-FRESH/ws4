@@ -511,6 +511,11 @@ items are enhancements and maintenance.
   perimeter record covers 1950-2024. Target: P164.9.
 - **Unit-level suppression.** `open`. The retention parameters are global by construction. Target:
   P164.9.
+- **Response time and suppression capacity.** `out of scope` for public data. No BC Geographic
+  Warehouse fire layer records a first-response time or a resource assignment, and the wildland-urban
+  interface and fuel-treatment proxies add nothing beyond response type and cause (in-sample R2
+  0.150 to 0.151). Evidence: `notes/reports/p164-9-aoi-artifact-control.md`. Target: a data request
+  to the BC Wildfire Service.
 - **Matched external benchmark.** `blocked`. No observed external benchmark with suppression and
   start perimeter, and P164.3 is paused. `notes/reports/p165-closeout.md` lists the resume
   conditions and `notes/reports/p177-containment-protocol.md` requires the validation protocol on

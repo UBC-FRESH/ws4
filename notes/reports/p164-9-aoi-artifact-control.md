@@ -168,11 +168,46 @@ change; whether the task is retitled or split is a maintainer decision.
 - clean-host raw-to-result rerun;
 - public archive, DOI, and licence sign-off.
 
+## Response time and suppression capacity: documented no-go
+
+The next bounded move asked for response time and suppression-capacity records for the paired
+fires. No public source carries them.
+
+- The BC Geographic Warehouse fire layers are the historical incident points, the historical
+  perimeters, the active weather stations, the wildland-urban interface buffer and risk class, the
+  fuel-treatment polygons, and the PSTA hazard layers. None records a response time or a resource
+  assignment.
+- The incident layer's fields are FIRE_NUMBER, FIRE_YEAR, IGNITION_DATE, FIRE_OUT_DATE, FIRE_TYPE,
+  FIRE_CAUSE, RESPONSE_TYPE_DESC, CURRENT_SIZE, ZONE, FIRE_CENTRE, GEOGRAPHIC_DESCRIPTION,
+  INCIDENT_NAME, LATITUDE, LONGITUDE, and identifiers. There is no first-response or resource field.
+
+The closest public proxies were fetched and tested anyway
+(`scripts/fetch_aoi_suppression_context.py`, `aoi/v2/replay/containment-test.json`): distance from
+the ignition to the wildland-urban interface buffer and to the nearest fuel treatment. Distance to
+the interface has a rank correlation of 0.231 with recorded size and distance to a treatment 0.101,
+but adding both to the ex-ante model changes the in-sample R2 from 0.150 to 0.151 and leaves the
+leave-one-unit-out rank correlations unchanged or slightly worse. The proxies are collinear with
+response type and road distance.
+
+The move is closed as a no-go for public data. Obtaining response time and suppression capacity
+requires a data request to the BC Wildfire Service or an equivalent record; it is not a modelling
+task.
+
+## Manuscript revision (done)
+
+The manuscript now reports the replay and the containment test instead of the growth-stage
+attribution: a new methods subsection, two new results tables, a rewritten "Where the remaining
+error comes from", and matching abstract, conclusion, and cover letter
+(`fresh_ws4_fire_regime_manuscript` `3d453f5`). The submission check passes with an abstract of 162
+words and 3,791 words from Introduction to Discussion. The 71 table and prose values in the new
+material were checked against `aoi/v2/replay/*.json`.
+
 ## Next bounded move
 
-Acquire response time and suppression-capacity records for the paired fires, since the public
-incident service carries only response type and cause. Until then the containment explanation rests
-on a response-type and cause signal that is real but small. The manuscript's current diagnosis that
-the growth stage carries the unit error is superseded by the replay evidence and must be revised
-before the paper is submitted. Do not revert to the earlier inputs to make the result look
-better.
+The public record cannot supply response time or suppression capacity, so the containment
+explanation stays directional: response type and cause carry a real but small signal, and the
+public proxies for response priority and mitigation add nothing beyond them. The next modelling
+move that does not depend on unavailable data is a potential sample whose start days follow the
+observed ignition dates instead of the fire-danger maximum, followed by the same leave-one-unit-out
+fit, so that the synthetic-sample result can be compared with the paired replay. Do not revert to
+the earlier inputs to make the result look better.
