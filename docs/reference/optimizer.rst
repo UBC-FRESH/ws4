@@ -54,13 +54,13 @@ width), ``--candidate-index`` (read when it exists, written when it does not), `
 ``--write-seed-state`` (cache the resident pages of a seeded run), ``--lns-weight``,
 ``--lns-destroy`` and ``--lns-max-destroy``.
 
-The state path is single-threaded: ``--threads``, ``--starts``, ``--islands``, ``--patience``,
-``--reversion``, ``--warm-cache``, ``--seed-greedy`` and the cooling options do not apply to it. The
-same is true of the spatial, routing, carbon and scenario options (``--topology``, ``--route-config``,
-``--patch-accounts``, ``--spread-accounts``, ``--sdmd-dir``, ``--carbon-package``,
-``--scenario-file`` and the spatial weights). The state engine prices the target set only, so it
-**refuses** an option it cannot honour instead of silently dropping the constraint; run with
-``--engine sa`` for those.
+The resident pages price **feature and product accounts only**. A run that asks for spatial, patch,
+route, spread, carbon or scenario terms (``--topology``, ``--route-config``, ``--patch-accounts``,
+``--spread-accounts``, ``--sdmd-dir``, ``--carbon-package``, ``--scenario-file`` and the spatial
+weights), for a relaxation bound (``--mip-bound`` / ``--lp-bound``), or for a parallel search
+(``--threads`` above 1, ``--starts``, ``--islands``) therefore runs on the operator-registry engine
+automatically, with a printed note naming the options. The constraint is never dropped and the run
+is never refused - it uses the engine that prices what was asked for.
 
 It writes the same run directory as the legacy engines - ``schedule.csv``, ``summary.json``,
 ``account_values.csv``, ``product_values.csv``, ``report_targets.csv``, ``report_accounts.csv`` and

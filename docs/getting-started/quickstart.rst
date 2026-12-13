@@ -184,9 +184,10 @@ account and product values for the incumbent, and the target report. The summary
    which meets the floor, and no treatment can beat a penalty of zero. On a two-block landscape that
    is the whole answer — the point of the walkthrough is the plumbing, not the search.
 
-   ``exact_match`` is the fast path re-pricing its own answer with the exact objective. ``--threads``
-   and the other parallel-search options do not apply to the state engine; pass ``--engine sa`` for
-   the legacy metaheuristics and for ``--mip-bound``/``--lp-bound``.
+   ``exact_match`` is the fast path re-pricing its own answer with the exact objective. The state
+   engine prices feature and product accounts only, so a run that asks for spatial, routing, carbon
+   or scenario terms, a relaxation bound or a parallel search automatically runs on the legacy
+   engine instead, with a printed note.
 
    Weights belong to each target (``min_weight`` and ``max_weight``), and ``ws4 calibrate``
    rescales them for you (see :doc:`../howto/write-targets`). ``ws4 optimize`` also accepts a

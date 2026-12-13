@@ -962,8 +962,8 @@ def test_optimize_command_records_a_mip_bound(tmp_path: Path) -> None:
     assert summary["gap"] >= 0.0
 
 
-def test_the_state_engine_refuses_a_relaxation_bound(tmp_path: Path) -> None:
-    """Asking the default engine for a bound fails loudly instead of ignoring it."""
+def test_a_bound_request_runs_on_the_legacy_engine(tmp_path: Path) -> None:
+    """Asking the default engine for a bound runs the engine that computes one."""
     dataset = build_canonical_dataset(
         _FIXTURE / "recipe.xml", _FIXTURE / "fragments.csv", tmp_path / "compiled"
     )
@@ -986,8 +986,10 @@ def test_the_state_engine_refuses_a_relaxation_bound(tmp_path: Path) -> None:
             "--mip-bound",
         ],
     )
-    assert result.exit_code != 0
-    assert "does not compute a relaxation bound" in result.output
+    assert result.exit_code == 0, result.output
+    summary = json.loads((tmp_path / "opt" / "summary.json").read_text(encoding="utf-8"))
+    assert summary["metaheuristic"] == "sa"
+    assert summary["bound_status"] == "optimal"
 
 
 def test_the_thread_setting_pins_the_process_it_runs_in(tmp_path: Path) -> None:
