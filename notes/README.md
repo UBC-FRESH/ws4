@@ -276,3 +276,5 @@ Working notes for WS4. Notes are living: update them in the same change set as t
 - `reviews/antagonistic-review-2026-11-23.md` — adversarial review of the four-draft portfolio and
   the calibration evidence.
 - `reviews/single-paper-review-2026-11-23.md` — review of the single canonical paper.
+- `working-rules.md` — the rule that every agent action traces to a written instruction, what it
+  forbids, what it requires, and the framing error it exists to prevent.

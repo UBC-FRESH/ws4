@@ -8,6 +8,14 @@ Task issue: #1436
 Date: 2026-12-13
 Supersedes: `notes/reports/p164-9-retention-model.md` (TSA24-only retention model)
 
+## Operating rule for this task
+
+Every action traces to a written instruction: a maintainer instruction in the session, issue #977 or
+#1436, the roadmap's P164 section, or this note. A result may suggest a next move; only a written
+plan or a maintainer instruction authorises it. Reports answer the question that was asked before
+the shortfalls of narrower experiments. The full rule is `notes/working-rules.md`.
+
+
 ## Problem
 
 The earlier P164.9 state answered a narrower question on one unit. Its inputs and model could

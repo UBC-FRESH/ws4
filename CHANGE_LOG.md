@@ -5941,3 +5941,10 @@ tests: 129 passed. Dashboard: `OVERALL: GREEN`.
   the Canadian Journal of Forest Research. It is not submitted. The reproduction archive manifest
   verifies 245 files. Dashboard: **RED** on tests coverage 89.32% (pre-existing; coverage measures
   `scripts/` only); lint, format, types, validator, docs, and docstrings pass locally.
+
+## 2026-12-13
+
+- Recorded the maintainer's working rule for agents in `AGENTS.md`, `notes/working-rules.md`, the
+  notes index, the in-flight P164.9 note, and the manuscript and archive contracts: every action
+  traces to a written instruction, reports answer the question that was asked before narrower
+  shortfalls, and no framing, scope, or publication decision is taken by the agent.

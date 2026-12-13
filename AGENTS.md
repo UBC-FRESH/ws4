@@ -119,6 +119,15 @@ Do not repeat the full suite three times in one workflow.
   for `femic-tsa23-instance`, plus `gh api 'repos/<owner>/<repo>/issues?state=all&sort=updated&direction=desc'`
   for newly opened ones. Reason: the maintainer should not have to prompt each check.
 
+- **Every action traces to a written instruction.** Before starting work, name the source that
+  authorises it: a maintainer instruction in the session, a phase or task issue, a roadmap task, or
+  a note in `notes/`. A result may suggest a next move; only a written plan or a maintainer
+  instruction authorises it. If no source exists, stop and ask. Report the answer to the question
+  that was asked before the shortfalls of narrower experiments, and never bury a positive result
+  under them. Do not choose framing, scope, or publication decisions. Reason: the maintainer
+  requires agent work to follow the written plan and the in-flight notes, not improvisation. The
+  full rule is `notes/working-rules.md`.
+
 - **Spatial structure is part of the model, not a post-processing step.** Fragments, adjacency, and
   access constraints participate in simulation and optimization. Reason: the project exists to make
   spatial relationships first-class.
