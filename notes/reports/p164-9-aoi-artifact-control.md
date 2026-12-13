@@ -88,6 +88,32 @@ now exclude one, potential fires are 4.7 to 30.8 times the period-matched observ
 suppression still rescales every unit by 0.06 to 0.14. The weather window is therefore not the
 driver of the result.
 
+## Replay of the observed ignitions
+
+The decomposition above is conditional on the potential sample, which selects start days by fire
+danger. That selection decides the simulated size distribution before any fire behaviour is
+evaluated: in the replay the median modelled size is 25 ha in the lowest start-FWI tercile and
+14,522 ha in the highest, while the recorded sizes of the same fires are flat at 55.6, 86.3, and
+71.6 ha.
+
+To remove that degree of freedom, every ignition that the record can be matched to an incident
+record was replayed at its recorded point and date (`scripts/build_ignition_dates.py`,
+`scripts/build_replay_potential.py`, `aoi/v2/ignition-dates.json`, `aoi/v2/replay/replay.json`).
+341 of 3,015 record fires match an incident with an ignition date, all in 2004-2023; 251 could be
+placed on the mosaic within 5 km of a burnable cell.
+
+- The modelled unsuppressed size of a real ignition carries no information about its recorded
+  size: the correlation of log sizes is 0.013 with rain pause and -0.022 with the hard stop.
+- Start-day fire weather predicts the model's potential size and not the record (correlation with
+  recorded size 0.003 for FWI and -0.072 for wind).
+- A global retention rule fitted on the paired sample reproduces the pooled training distribution
+  (distance 0.181 to 0.348) and fails on the held-out unit: median ratios 0.04, 0.46, 11.43, 0.72,
+  and 2.16, with paired rank correlations between -0.197 and 0.130.
+
+The growth stage therefore does not rank fires the way the record does, and no global function of
+potential size and ignition weather recovers the recorded sizes. What varies fire by fire is
+containment, which the pipeline does not represent.
+
 ## Scope change
 
 P164.9 was opened as a multi-year weather calibration on one unit. It now covers the five-TSA
@@ -97,7 +123,7 @@ change; whether the task is retitled or split is a maintainer decision.
 
 ## Not done
 
-- unit-level growth calibration against observed large-fire perimeters;
+- per-fire containment information (response time, access, crew and aircraft availability);
 - a fire-weather record that spans the 1950-2024 historical period at the scale of the fire;
 - suppression that can differ by unit;
 - matched observed external benchmark with suppression and start perimeter;
@@ -107,7 +133,8 @@ change; whether the task is retitled or split is a maintainer decision.
 
 ## Next bounded move
 
-Calibrate the growth stage against observed large-fire perimeters per unit, and extend the
-fire-weather record to the historical period. Do not submit the paper until the growth-stage error
-is either reduced or accepted as the paper's boundary. Do not revert to the earlier inputs to make
-the result look better.
+Add per-fire containment covariates to the paired replay sample and test whether they explain the
+recorded sizes that potential size and ignition weather do not. The manuscript's current diagnosis
+that the growth stage carries the unit error is superseded by the replay evidence and must be
+revised before the paper is submitted. Do not revert to the earlier inputs to make the result look
+better.
