@@ -4945,8 +4945,8 @@ decisions.
 - [ ] P164.9 Multi-year weather calibration (#1436)
 - [x] P164.10 CanFG gap-fill and fuel-type inventory audit (#1448)
 - [ ] P164.11 ERA5-Land daily weather and full-season spin-up (#1449)
-- [ ] P164.12 Effective-resolution table and resolution sensitivity (#1450)
-- [ ] P164.13 PSTA external consistency check (#1451)
+- [x] P164.12 Effective-resolution table and resolution sensitivity (#1450)
+- [x] P164.13 PSTA external consistency check (#1451)
 
 Transfer note (2026-12-13): P164.10 to P164.13 carry four findings across from the Kamloops Fire
 Centre fuel-mapping work, which is a parallel implementation in

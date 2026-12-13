@@ -540,11 +540,12 @@ deliverable. Each item names its task issue.
 - **Weather over the historical period.** `open`. The gridded record covers 2001-2024 while the
   perimeter record covers 1950-2024. The Kamloops work accepted ERA5-Land daily at 13:00 local with
   a full-season spin-up and mean plus percentile scenarios. Target: P164.11 (#1449).
-- **Resolution sensitivity.** `open`. The model runs on one 250 m grid with 30 km weather and VRI
-  polygons at variable scale, and no sensitivity run exists. The Kamloops work measured that
-  coarsening 100 m to 200 m changed crown-fire classification by an order of magnitude in two zones.
-  Target: P164.12 (#1450).
-- **External fire-behaviour check.** `open`. No external benchmark exists. The Kamloops work used
-  the published BC Wildfire Service Provincial Strategic Threat Analysis product as a modelled
-  consistency check and found that its 90th-percentile scenario agreed far better than its mean.
-  Target: P164.13 (#1451).
+- **Resolution sensitivity.** `done`. The effective-resolution table is published and the replay was
+  rerun at 500 m: the median modelled fire falls from 1,406.3 ha to 1,000.0 ha, the share at the
+  raster floor rises from 20.4 to 30.4 percent, and the correlation with the record stays at zero.
+  Evidence: `notes/reports/p164-12-resolution-sensitivity.md`. Target: P164.12 (#1450), closed.
+- **External fire-behaviour check.** `done`. The per-cell behaviour was exported for a mean and a
+  90th-percentile scenario and compared with the published PSTA head fire intensity classes: 10.7
+  and 11.2 percent exact agreement, a class correlation of 0.245 under the percentile scenario, and
+  the model systematically below the published level. Evidence:
+  `notes/reports/p164-13-psta-consistency.md`. Target: P164.13 (#1451), closed.

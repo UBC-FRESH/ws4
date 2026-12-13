@@ -5977,3 +5977,22 @@ tests: 129 passed. Dashboard: `OVERALL: GREEN`.
   `notes/reports/p164-10-canfg-gapfill.md`; archive `78884c1`. Dashboard: **RED** on tests coverage
   89.32% (pre-existing; coverage measures `scripts/` only); lint, format, types, validator, docs,
   and docstrings pass.
+
+## 2026-12-13
+
+- P164.12: published the effective-resolution table and ran the replay at a second grid resolution.
+  The table measures every input from the archived payloads: the vegetation polygons have a median
+  area of 7.3 ha and 44.9 percent of them are smaller than one 250 m cell, and the weather grid is
+  410 points at 30.0 km. Aggregating the mosaic to 500 m lowers the median modelled fire from
+  1,406.3 ha to 1,000.0 ha, raises the share at the raster floor from 20.4 to 30.4 percent, and
+  leaves the correlation with the record at zero (0.012 against -0.002). Evidence:
+  `notes/reports/p164-12-resolution-sensitivity.md`; archive `2559aaa`.
+
+- P164.13: added the external consistency check against the published Provincial Strategic Threat
+  Analysis. The per-cell behaviour was exported with the growth engine's own functions for a mean
+  and a 90th-percentile scenario, and compared with the published head fire intensity classes over
+  2,657,382 cells: 10.7 and 11.2 percent exact agreement, a class correlation of 0.245 under the
+  percentile scenario, and the model systematically below the published level. Evidence:
+  `notes/reports/p164-13-psta-consistency.md`; archive `2559aaa`. Dashboard: **RED** on tests
+  coverage 89.32% (pre-existing; coverage measures `scripts/` only); lint, format, types, validator,
+  docs, and docstrings pass.
