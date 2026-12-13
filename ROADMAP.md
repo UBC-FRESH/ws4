@@ -162,6 +162,7 @@ exists and the maintainer approves it.
 | P162 Calibration sensitivity diagnostic | #961 | `feature/p162-calibration-sensitivity` | complete |
 | P159 Fire surrogate feasibility | #946 | `feature/p159-fire-surrogate` | complete |
 | P163 Fire behaviour completeness | #971 | `feature/p163-fire-behaviour-completeness` | complete |
+| P164 Decision-grade wildfire risk validation | #977 | `feature/p164-risk-validation` | active |
 | P165 Public fire corpus | #985 | `feature/p165-public-fire-corpus` | complete |
 | P166 Hourly reanalysis depth case | #991 | `feature/p166-reanalysis-depth-case` | complete |
 | P167 Reanalysis event benchmark | #996 | `feature/p167-reanalysis-benchmark` | complete |
@@ -4917,6 +4918,44 @@ Acceptance:
 - Spotting is bounded, seeded, and labelled as a model assumption.
 - The 3D scene distinguishes surface scorch, torching, and consumption.
 - A no-go for any component is recorded rather than hidden.
+- `python scripts/dashboard.py` is green.
+
+## Phase 164: Decision-grade wildfire risk validation
+
+Parent issue: #977
+Branch: `feature/p164-risk-validation`
+Status: active
+Design note: `notes/design/ws4-fire-validation-ladder.md`
+Calibration protocol: `notes/design/ws4-fire-calibration-protocol.md`
+Report: `notes/reports/p164-9-aoi-artifact-control.md`
+Superseded task report: `notes/reports/p164-9-retention-model.md`
+
+Goal: replace single-fire perimeter pass/fail with a published-envelope, multi-metric validation
+system for event reconstruction, burn probability, treatment response, tree effects, and planning
+decisions.
+
+- [x] P164.1 Published benchmark registry and decision gates (#978)
+- [x] P164.2 Multi-fire event benchmark (#979)
+- [ ] P164.3 Burn-probability calibration and skill scores (#980)
+- [ ] P164.4 Treatment-effect validation (#981)
+- [ ] P164.5 Uncertainty propagation and decision quality (#982)
+- [ ] P164.6 Tree-mortality evidence (#983)
+- [ ] P164.7 Close out (#984)
+- [x] P164.8 Regime-scale fire calibration protocol and harness (#1421)
+- [ ] P164.9 Multi-year weather calibration (#1436)
+
+Scope note (2026-12-13): P164.9 has grown past its title. It now covers the five-TSA
+artifact-controlled pipeline and the canonical manuscript: one vegetation source on one 250 m
+mosaic, fires grown with no tile boundary, gridded bias-corrected weather, an ordered retention
+model with fitted hazard slopes, leave-one-unit-out evaluation, and an error decomposition. The
+evidence is `notes/reports/p164-9-aoi-artifact-control.md`. Whether P164.9 is retitled or split is
+an open maintainer decision; the task issue records the same scope change.
+
+Acceptance:
+
+- Benchmark envelopes, tier gates, and their sources are recorded.
+- Event, risk, treatment, tree, and decision evidence stay in separate tiers.
+- Calibration and transfer failures are reported at the resolution where they occur.
 - `python scripts/dashboard.py` is green.
 
 ## Phase 165: Public fire corpus

@@ -9,6 +9,7 @@ Working notes for WS4. Notes are living: update them in the same change set as t
 - `design/` — scope, architecture, and focused design notes.
 - `plans/` — multi-task phase plans that are too long for the roadmap.
 - `reports/` — phase close-out reports.
+- `reviews/` — adversarial and internal reviews of the work and the manuscripts.
 
 ## Index
 
@@ -262,3 +263,16 @@ Working notes for WS4. Notes are living: update them in the same change set as t
   threshold gate does not change 2b, and the WindNinja grids underburn.
 - `reports/p160-closeout.md` — P160 close-out, accepted limits, and the next-fire
   calibration recommendation.
+- `reports/p164-9-aoi-artifact-control.md` — P164.9 five-TSA artifact-controlled calibration:
+  one vegetation source, mosaic growth, gridded weather, ordered retention, leave-one-unit-out
+  result, and error decomposition.
+- `reports/p164-9-retention-model.md` — superseded TSA24-only retention model, temporal holdout,
+  and null transfer.
+- `reports/p164-manuscript-portfolio.md` — superseded four-draft portfolio and the single-paper
+  decision.
+- `reports/p164-publication-concepts.md` — scoping draft of publishable claims.
+- `reports/p164-paper1-draft.md` — historical draft; the canonical manuscript is in the
+  manuscript repository.
+- `reviews/antagonistic-review-2026-11-23.md` — adversarial review of the four-draft portfolio and
+  the calibration evidence.
+- `reviews/single-paper-review-2026-11-23.md` — review of the single canonical paper.

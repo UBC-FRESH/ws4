@@ -501,3 +501,19 @@ items are enhancements and maintenance.
   for the Rothermel/FBP equations, but its community/commercial licence and US FBFM fuel models
   need a licence decision and a documented Canadian FBP crosswalk first. If approved, use it
   as model-to-model evidence, not observed-fire calibration. Target: P159 gate or later.
+
+## Five-TSA fire-regime calibration (P164.9, #1436)
+
+- **Unit-level growth calibration.** `open`. Potential fires are 3.6 to 14.7 times larger than
+  observed medians and the factor differs by unit, so a global retention set cannot correct it.
+  Evidence: `notes/reports/p164-9-aoi-artifact-control.md`. Target: P164.9.
+- **Fire weather over the historical period.** `open`. The gridded record covers 2001-2024 while the
+  perimeter record covers 1950-2024. Target: P164.9.
+- **Unit-level suppression.** `open`. The retention parameters are global by construction. Target:
+  P164.9.
+- **Matched external benchmark.** `open`. No observed external benchmark with suppression and start
+  perimeter. Target: P164.3 or later.
+- **Archive release.** `blocked`. The reproduction archive is private, with no DOI and no licence
+  sign-off. Target: maintainer decision.
+- **Task scope.** `open`. P164.9 has grown past its title; retitle or split is a maintainer
+  decision. Target: maintainer decision.

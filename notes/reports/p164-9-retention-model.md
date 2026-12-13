@@ -1,3 +1,8 @@
+> **SUPERSEDED 2026-12-13.** This note describes the TSA24-only retention model. The current
+> P164.9 evidence is `notes/reports/p164-9-aoi-artifact-control.md`, which rebuilds the pipeline
+> on the five-TSA area with one vegetation source, mosaic growth, gridded weather, and an ordered
+> retention model. The numbers below are historical.
+
 # P164.9 global retention model, temporal holdout, and applied cases
 
 Phase identifier: P164

@@ -5921,3 +5921,23 @@ tests: 129 passed. Dashboard: `OVERALL: GREEN`.
   Excluded scratch `work/` and review markdown from ruff and fixed the docstring audit's repository
   path; no quality threshold was changed. Dashboard: **RED** on tests coverage 89.34% (pre-existing
   shortfall; lint, format, types, validator, docs, and docstrings pass locally).
+
+## 2026-12-13
+
+- P164: added the missing `## Phase 164` section and Issue Tracker Map row to `ROADMAP.md`. The
+  section records parent issue #977, branch `feature/p164-risk-validation`, status `active`, and the
+  nine tasks with their issue references and states.
+
+- P164.9: rebuilt the fire-regime pipeline so that no computational artifact can drive the result.
+  One vegetation source on one 250 m mosaic (410 cells, 2,754,852 burnable cells, 17.2 million ha),
+  fires grown with no tile boundary, a 410-point bias-corrected weather grid for 2001-2024, an
+  ordered retention model with fitted escape-hazard slopes (WS4 `71c4737d`), leave-one-unit-out
+  evaluation, and an error decomposition. Held-out median ratios are 0.40, 0.39, 1.23, 2.15, and
+  1.09; potential fires are 3.6 to 14.7 times observed medians while suppression rescales every unit
+  by 0.09 to 0.15. Report: `notes/reports/p164-9-aoi-artifact-control.md`; the TSA24-only note is
+  marked superseded.
+
+- P164.9: the canonical manuscript now reports the five-TSA artifact-controlled pipeline and targets
+  the Canadian Journal of Forest Research. It is not submitted. The reproduction archive manifest
+  verifies 245 files. Dashboard: **RED** on tests coverage 89.32% (pre-existing; coverage measures
+  `scripts/` only); lint, format, types, validator, docs, and docstrings pass locally.
