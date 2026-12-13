@@ -452,6 +452,11 @@ def module_qualnames(package: str, scripts_dir: Path | None) -> Iterator[str]:
     str
         Each module name, the package and its submodules first, then the standalone modules.
     """
+    # The audit must inspect this checkout, not a package that happens to be installed in
+    # the environment: run from ``scripts/`` the repository root is not on the path.
+    repo_root = str(Path(__file__).resolve().parents[1])
+    if repo_root not in sys.path:
+        sys.path.insert(0, repo_root)
     root = importlib.import_module(package)
     yield package
     found = pkgutil.walk_packages(root.__path__, f"{package}.")

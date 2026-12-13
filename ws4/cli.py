@@ -1023,7 +1023,13 @@ def _state_optimize(
     account_list = tuple(sorted({target.account for target in target_list}))
     optimizer = Optimizer.from_dataset(
         dataset,
-        OptimizeConfig(years=years, targets_path=str(targets), iterations=1, threads=1),
+        OptimizeConfig(
+            years=years,
+            targets_path=str(targets),
+            iterations=1,
+            threads=1,
+            seed=seed,
+        ),
     )
     trajectory = TrackTrajectory.build(optimizer.simulator(), years, account_list)
     blocks = sorted(int(block) for block in optimizer.simulator().fragments["block_id"].unique())
