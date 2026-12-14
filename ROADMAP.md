@@ -4929,6 +4929,7 @@ Design note: `notes/design/ws4-fire-validation-ladder.md`
 Calibration protocol: `notes/design/ws4-fire-calibration-protocol.md`
 Report: `notes/reports/p164-9-aoi-artifact-control.md`
 Superseded task report: `notes/reports/p164-9-retention-model.md`
+Checkpoint: `notes/reports/p164-public-data-ceiling.md`
 
 Goal: replace single-fire perimeter pass/fail with a published-envelope, multi-metric validation
 system for event reconstruction, burn probability, treatment response, tree effects, and planning
@@ -4949,6 +4950,23 @@ decisions.
 - [x] P164.13 PSTA external consistency check (#1451)
 - [x] P164.14 Replicate the documented PSTA head fire intensity process (#1454)
 - [x] P164.15 Station-interpolated 90th-percentile fire weather (#1456)
+- [ ] P164.16 Data request to the BC Wildfire Service for the published map's inputs (#1469)
+- [ ] P164.17 Decide the deliverable: submit the manuscript at the public-data ceiling, or hold
+  (#1470)
+
+Checkpoint note (2026-12-14): P164.10 to P164.15 are complete and the phase holds its result.
+With the published fuel types, the public station records, the documented process, and a fire
+behaviour layer that matches the reference Canadian implementation exactly, the model reproduces
+the published head fire intensity map's pattern and not its values: 73.9 percent of the comparable
+cells fall within one published class, the mean class difference is 1.18 classes, and the class
+correlation is 0.627. The two residuals, C-3 one class low and S-2 three classes high, are not
+reachable with public data. The evidence is `notes/reports/p164-public-data-ceiling.md`. P164.16 and
+P164.17 are the two decisions that follow, and both are maintainer decisions.
+
+Supersession note (2026-12-14): the conclusions of Phases 170, 172, and 176 were reached on inputs
+this phase replaced — the corrected POWER weather grid, the VRI-derived fuel typing, and the
+burnable mask before the national fuel grid gap-fill. Their results stand as recorded for those
+inputs and are not re-derived here.
 
 Transfer note (2026-12-13): P164.10 to P164.13 carry four findings across from the Kamloops Fire
 Centre fuel-mapping work, which is a parallel implementation in
@@ -4970,7 +4988,8 @@ artifact-controlled pipeline and the canonical manuscript: one vegetation source
 mosaic, fires grown with no tile boundary, gridded bias-corrected weather, an ordered retention
 model with fitted hazard slopes, leave-one-unit-out evaluation, and an error decomposition. The
 evidence is `notes/reports/p164-9-aoi-artifact-control.md`. Whether P164.9 is retitled or split is
-an open maintainer decision; the task issue records the same scope change.
+an open maintainer decision; the task issue records the same scope change. Its weather objective is
+now met by P164.11, whose ERA5-Land record spans 1950--2024.
 
 Task note (2026-12-13): P164.3 stays paused. Its resume conditions are recorded in
 `notes/reports/p165-closeout.md` (a daily WS4 driver over the 20-case corpus, an independent
@@ -5154,6 +5173,9 @@ Result: FFMC and ISI are close (median absolute deltas 0.77 and 0.88); BUI is hi
 the dominant ROS driver. Weather is not the primary cause. Next: containment/stopping or event
 timing.
 
+Supersession note (2026-12-14): this result was reached on the corrected POWER weather grid that
+Phase 164 replaced with an ERA5-Land noon-observation record. It stands as recorded for that input.
+
 Acceptance:
 
 - Daily deltas reported.
@@ -5209,6 +5231,10 @@ Goal: test whether fuel heterogeneity drives the overprediction.
 
 Result: median per-cell ratio 10.35x; homogeneous-dominant 10.25x; only 2 of 6 changed
 slightly. Fuel is not the cause. Remaining: suppression/containment or ROS scale.
+
+Supersession note (2026-12-14): this result was reached on the VRI-derived fuel typing. Phase 164
+showed that the published BC Wildfire Service fuel-type layer and the national fuel grid agree with
+that typing on only 27.6 percent of the cells where both name a burnable fuel.
 
 Acceptance:
 
@@ -5320,6 +5346,11 @@ Goal: quantify how much of the overprediction is the model filling the burnable 
 
 Result: median simulated area / basin 0.995; median observed / basin 0.130; 8 of 12
 simulations fill at least 95% of the basin. The model is basin-limited.
+
+Supersession note (2026-12-14): this result was reached on the burnable mask before Phase 164
+filled the excluded land from the national fuel grid, which enlarged the burnable area by 34.7
+percent of the AOI and moved the modelled size of poorly represented fires from a median ratio of
+0.96 to 16.43.
 
 Acceptance:
 

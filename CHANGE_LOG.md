@@ -6141,3 +6141,17 @@ tests: 129 passed. Dashboard: `OVERALL: GREEN`.
   published class. Per-cell interpolation changes the result by less than one point. Combining the
   two does not close either residual. Evidence: `notes/reports/p164-15-station-weather.md`; archive
   `7d6698a`.
+
+## 2026-12-14
+
+- P164: recorded the phase checkpoint as the best result obtainable with public data and
+  information, and adjusted the plan around it. The checkpoint note
+  `notes/reports/p164-public-data-ceiling.md` states the ceiling (73.9 percent of the comparable
+  cells within one published class, mean class difference 1.18, correlation 0.627), every
+  construction tested, the two residuals that are not reachable with public data, and what would
+  change the answer. The roadmap gains P164.16 (#1469, the data request to the BC Wildfire Service)
+  and P164.17 (#1470, the deliverable decision), a checkpoint note and a supersession note, and
+  supersession notes on Phases 170, 172, and 176, whose conclusions were reached on inputs this
+  phase replaced. The backlog gains a checkpoint section with the two residuals and the open
+  decision. Dashboard: **RED** on tests coverage 89.32% (pre-existing; coverage measures `scripts/`
+  only); lint, format, types, validator, docs, and docstrings pass.

@@ -563,3 +563,17 @@ deliverable. Each item names its task issue.
   and 11.2 percent exact agreement, a class correlation of 0.245 under the percentile scenario, and
   the model systematically below the published level. Evidence:
   `notes/reports/p164-13-psta-consistency.md`. Target: P164.13 (#1451), closed.
+
+## Phase 164 checkpoint (2026-12-14)
+
+- **Public-data ceiling.** `done`. With the published fuel types, the public station records, the
+  documented process, and a fire-behaviour layer that matches `cffdrs` 1.9.2 exactly, the model
+  reproduces the published head fire intensity map's pattern and not its values: 73.9 percent of the
+  comparable cells within one class, mean class difference 1.18, correlation 0.627. Evidence:
+  `notes/reports/p164-public-data-ceiling.md`.
+- **C-3 residual.** `out of scope` for public data. One class low under every weather construction
+  and invariant to stand-level canopy structure. Target: the data request in P164.16 (#1469).
+- **S-2 residual.** `out of scope` for public data. Three classes high and not reproduced under any
+  published fuel type. Target: the data request in P164.16 (#1469).
+- **Deliverable decision.** `open`. Submit the manuscript at the ceiling or hold it for the data
+  request. Target: P164.17 (#1470), a maintainer decision.
