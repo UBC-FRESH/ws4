@@ -545,9 +545,10 @@ deliverable. Each item names its task issue.
   13:00 series onto an Open-Meteo daily-mean reference, so the corrected grid carries a daily-mean
   climate rather than a noon observation. Evidence: `notes/reports/p164-11-era5-land-weather.md`.
   Target: P164.11 (#1449), closed.
-- **Rebuild the weather grid on a noon basis.** `open`. Every replay and potential sample in the
-  archive depends on the corrected POWER grid. The ERA5-Land record is the candidate replacement,
-  and the decision is the maintainer's. Target: maintainer decision.
+- **Rebuild the weather grid on a noon basis.** `done`. The archive's canonical weather grid is now
+  the ERA5-Land 13:00 local record; the corrected POWER grid and the POWER-based artifacts are
+  preserved for audit. The leave-one-unit-out calibration, the decomposition, and every replay-based
+  test were rerun on the new basis. Evidence: `notes/reports/p164-11-era5-land-weather.md`.
 - **Station-interpolated 90th-percentile fire weather.** `done`. The public BC Wildfire Service
   station records now drive the PSTA comparison: 122 stations with at least five years of record,
   median 90th-percentile FWI 24.0 and BUI 85.9 against 14.5 and 55.2 for the ERA5-Land substitute.

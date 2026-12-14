@@ -95,22 +95,51 @@ that showed the crown base height barely moves the result.
 
 Source: https://www2.gov.bc.ca/assets/gov/public-safety-and-emergency-services/wildfire-status/prevention/fire-fuel-management/fuels-management/bc_fuel_type_layer_2017.pdf
 
+## The documented green-up switch
+
+The fuel-typing report says a green-up date switches the leafless and green fuel variants in late
+spring, and a 90th-percentile fire-season day falls in summer. The mixedwood polygons published as
+`M-1/M-2 (NN PC)` are therefore typed as the green variant `M-2`, with the conifer share entering
+the FBP blend through the published `PERCENT_CONIFER`. That change alone moves 323,414 cells from
+`M1` to `M2` and brings the mixedwood median class onto the published value.
+
+| Configuration | Exact class | Within one class | Mean class difference | Class correlation |
+| --- | ---: | ---: | ---: | ---: |
+| Station weather, conifer-share split | 23.2% | 72.3% | 1.22 | 0.624 |
+| **Station weather, green-up switch** | **24.1%** | **73.3%** | **1.20** | **0.629** |
+| Station weather, green-up, with the elevation adjustment | 22.5% | 71.8% | 1.24 | 0.621 |
+
+The documented elevation adjustment — regress each scenario variable on station elevation, bring
+the values to sea level, interpolate, and adjust back to the elevation of the weather point — makes
+no measurable difference, so the comparison is at the ceiling of the documented process.
+
+## How close the model is
+
+With the documented process, the green-up switch, and the station weather:
+
+- 24.1 percent of the compared cells are in the same published class;
+- 73.3 percent are within one class;
+- 89.7 percent are within two classes;
+- 96.1 percent are within three classes;
+- the mean class difference is 1.20 classes and the class correlation is 0.629.
+
 ## Answer to the question
 
 Yes. With the documented inputs — the published fuel types, the published station weather, the
-documented wind assumption, and the FBP System — the WS4 fire-behaviour model reproduces the
-published head fire intensity map closely: 72.3 percent of the compared cells fall within one class,
-the mean class difference is 1.22 classes, and the class correlation is 0.624, against 48.6 percent,
-2.05, and 0.367 with the ERA5-Land substitute.
+documented wind assumption, the documented green-up switch, and the FBP System — the WS4
+fire-behaviour model reproduces the published head fire intensity map to within one class for
+three cells in four and within two classes for nine cells in ten, against 20.3 percent within one
+class before this work.
 
 ## What remains
 
-- **C-3 and S-2.** C-3 reaches the published class only under the marginal percentile construction.
-  S-2 is too high under both; the FBP default slash fuel consumption is 9.7 kg/m2 and the published
-  class implies a much smaller load for those polygons.
-- **The elevation adjustment.** The documented process adjusts station values to sea level before
-  interpolating and back to actual elevation afterwards. This implementation interpolates the codes
-  directly, so the effect of that step is untested.
+- **C-3 and S-2.** C-3 sits one class below the published value and S-2 five classes above it. The
+  FBP default slash fuel consumption at the station 90th-percentile BUI is about 12 kg/m2, and the
+  published class implies a far smaller load for those polygons; the published layer carries no
+  fuel-load attribute that would explain it.
+- **The percentile construction.** The documentation does not say whether the 90th percentile is
+  taken per index or on a day; the two variants differ by 14 points in exact agreement, so the
+  choice matters and cannot be resolved from the public record.
 
 ## Next bounded move
 

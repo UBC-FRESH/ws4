@@ -141,6 +141,15 @@ over-produces the record by 33 to 316 times instead of 4 to 15, and observed ign
 under-produce it, with the median at the raster floor in three of the five units. The synthetic
 sample route fails under both start-day rules on the noon-observation weather as well.
 
+## The archive now runs on this record
+
+The ERA5-Land record is the archive's canonical weather grid. `scripts/promote_era5_weather.py`
+moved the corrected POWER grid and its manifest to `aoi/v2/weather-power/` and installed the
+ERA5-Land files in `aoi/v2/weather/` with a manifest that records the source, the period, the
+licence, and the spin-up. The ERA5-Land replay and both potential samples became the canonical
+artifacts, and the POWER-based ones are preserved under `aoi/v2/power-based/`. The leave-one-unit-out
+calibration, the decomposition, and the replay-based tests were rerun on the new basis.
+
 ## Not done
 
 - The retention stage was not refitted on the ERA5-Land samples; the growth-stage ratios above are

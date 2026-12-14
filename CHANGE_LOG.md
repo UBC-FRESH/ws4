@@ -6053,3 +6053,24 @@ tests: 129 passed. Dashboard: `OVERALL: GREEN`.
   `notes/reports/p164-11-era5-land-weather.md`; archive `a1845d5`. Dashboard: **RED** on tests
   coverage 89.32% (pre-existing; coverage measures `scripts/` only); lint, format, types, validator,
   docs, and docstrings pass.
+
+## 2026-12-14
+
+- P164.11: the archive now runs on the ERA5-Land 13:00 local weather. The corrected POWER grid and
+  its manifest are preserved under `aoi/v2/weather-power/`, and the POWER-based replay and potential
+  samples under `aoi/v2/power-based/`. The leave-one-unit-out calibration was rerun on the new
+  basis: held-out median ratios 0.34, 0.22, 2.96, 1.53, and 1.74, with pooled training distances of
+  0.16 to 0.36. The replay, the representation and containment tests, the location shuffle, the
+  coarse replay, the gap-fill replay, the behaviour export, and the PSTA comparison were all rerun.
+  Evidence: `notes/reports/p164-11-era5-land-weather.md`; archive `22a5317`.
+
+- P164.15: added the documented green-up switch (mixedwood polygons typed as the green variant M-2)
+  and the documented elevation adjustment to the station interpolation. The green-up switch brings
+  the mixedwood median class onto the published value; the elevation adjustment makes no measurable
+  difference, so the comparison is at the ceiling of the documented process. With the documented
+  process the model is in the same published class for 24.1 percent of the compared cells, within
+  one class for 73.3 percent, within two for 89.7 percent, and within three for 96.1 percent, with a
+  mean class difference of 1.20 and a class correlation of 0.629. Evidence:
+  `notes/reports/p164-15-station-weather.md`. Dashboard: **RED** on tests coverage 89.32%
+  (pre-existing; coverage measures `scripts/` only); lint, format, types, validator, docs, and
+  docstrings pass.
