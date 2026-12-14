@@ -6112,3 +6112,15 @@ tests: 129 passed. Dashboard: `OVERALL: GREEN`.
   one class to four. Every documented weather construction leaves C-3 at or below the published
   class, so the C-3 gap is not an artefact of how the 90th percentile is constructed. Evidence:
   `notes/reports/p164-15-station-weather.md`; archive `8607c19`.
+
+- P164.15: tested the C-3 residual against stand-level canopy structure. Crown closure, projected
+  height, and live stems per hectare were rasterised from the cached VRI payloads and the 1,225,605
+  C-3 cells with both a published class and a canopy value were binned by quartile. The published
+  class rises with stand density and height, and the model's rises in the same direction but more
+  weakly, so the published map carries a canopy signal that constant FBP canopy parameters only
+  partly reproduce. The offset does not follow canopy structure: the published share in class 6 or
+  higher is 0.15 to 0.20 above the model's in every quartile of every attribute. A stand-level crown
+  base height explains part of the variation and none of the offset, and it cannot close the gap
+  because neither the WS4 layer nor the reference implementation applies a crown rate of spread
+  outside C-6. The C-3 residual joins the S-2 residual as not reachable from the public inputs.
+  Evidence: `notes/reports/p164-15-station-weather.md`; archive `b0f015c`.

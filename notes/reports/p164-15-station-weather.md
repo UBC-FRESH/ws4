@@ -201,6 +201,42 @@ C-3, which matches the median but still differs by 2.07 classes on average and p
 the cells within one class. **The S-2 residual is therefore not explainable from the public data**,
 and a fuel-type change alone would not explain it either.
 
+## The C-3 gap does not track stand-level canopy structure
+
+The published fuel-type layer carries no canopy attributes, so the model runs C-3 with the FBP
+default crown base height and crown fuel load. The cached VRI polygons behind that layer do carry
+crown closure, projected height, and live stems per hectare; they were rasterised onto the mosaic
+(`scripts/build_vri_canopy_grid.py`) and the 1,225,605 C-3 cells with both a published class and a
+canopy value were binned by quartile (`scripts/test_c3_canopy.py`,
+`aoi/v2/control/c3-canopy.json`).
+
+| Attribute | Quartile range | Published share in class 6 or higher | Model share in class 6 or higher | Rank correlation with the published class |
+| --- | --- | ---: | ---: | ---: |
+| Live stems per hectare | 1 to 473 | 0.387 | 0.236 | +0.085 |
+| | 473 to 713 | 0.504 | 0.302 | |
+| | 713 to 1,069 | 0.551 | 0.344 | |
+| | above 1,069 | 0.561 | 0.366 | |
+| Projected height (m) | 0.1 to 14.1 | 0.443 | 0.301 | +0.092 |
+| | 14.1 to 19.2 | 0.518 | 0.359 | |
+| | 19.2 to 24.2 | 0.555 | 0.332 | |
+| | above 24.2 | 0.487 | 0.248 | |
+| Crown closure (%) | 1 to 35 | 0.537 | 0.264 | +0.062 |
+| | 35 to 45 | 0.426 | 0.280 | |
+| | 45 to 50 | 0.455 | 0.273 | |
+| | above 50 | 0.549 | 0.368 | |
+
+The published class does rise with stand density and height, and the model's rises in the same
+direction but more weakly, so the published map carries a canopy signal that constant FBP canopy
+parameters only partly reproduce. The offset does not follow canopy structure: the published share
+in class 6 or higher is 0.15 to 0.20 above the model's in every quartile of every attribute. A
+stand-level crown base height therefore explains part of the variation and none of the offset, and
+it cannot close the gap, because neither the WS4 layer nor the reference implementation applies a
+crown rate of spread outside C-6: at the documented weather the C-3 intensity is capped by its
+surface rate of spread.
+
+**The C-3 residual is therefore not reachable from the public inputs**, and it joins the S-2
+residual in that category.
+
 ## The ceiling of the documented process
 
 With the documented inputs, the green-up switch, and the station weather, the comparison is at its
