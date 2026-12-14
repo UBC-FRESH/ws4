@@ -54,13 +54,17 @@ width), ``--candidate-index`` (read when it exists, written when it does not), `
 ``--write-seed-state`` (cache the resident pages of a seeded run), ``--lns-weight``,
 ``--lns-destroy`` and ``--lns-max-destroy``.
 
-The resident pages price **feature and product accounts only**. A run that asks for spatial, patch,
-route, spread, carbon or scenario terms (``--topology``, ``--route-config``, ``--patch-accounts``,
-``--spread-accounts``, ``--sdmd-dir``, ``--carbon-package``, ``--scenario-file`` and the spatial
-weights), for a relaxation bound (``--mip-bound`` / ``--lp-bound``), or for a parallel search
-(``--threads`` above 1, ``--starts``, ``--islands``) therefore runs on the operator-registry engine
-automatically, with a printed note naming the options. The constraint is never dropped and the run
-is never refused - it uses the engine that prices what was asked for.
+The resident pages price **feature and product accounts**. Spatial penalties (maximum opening size,
+green-up and core area), patch size-distribution accounts and route accounts are priced by **move
+terms** (``ws4.opt.state_terms``) that ride the same search: every candidate is priced without being
+committed, and a term is committed only when the move is accepted. ``--topology`` with the spatial
+rules, ``--patch-accounts`` and an additive ``--route-config`` therefore stay on the fast path.
+
+What still needs the operator-registry engine is reported by the run, which falls back to it with a
+printed note instead of dropping a constraint or refusing: a relaxation bound (``--mip-bound`` /
+``--lp-bound``), a parallel search (``--threads`` above 1, ``--starts``, ``--islands``), a route
+configuration with delivery targets, opened roads, per-segment build and maintain accounts or
+duplicate accounts, and the spread, carbon, scenario and SDMD options.
 
 It writes the same run directory as the legacy engines - ``schedule.csv``, ``summary.json``,
 ``account_values.csv``, ``product_values.csv``, ``report_targets.csv``, ``report_accounts.csv`` and
@@ -79,6 +83,16 @@ That is the hook a spatial term needs: adjacency, patch membership or a response
 priced incrementally and ride the fast path, instead of being recomputed on every rejection. The
 ``wbi_birds`` block model is the reference implementation of the pattern - per-period states, one
 gathered adjacency pass, and a plan/commit pair that is discarded when the move is refused.
+
+Three terms ship with the package, in ``ws4.opt.state_terms``:
+
+* ``SpatialPenaltyTerm`` - opening size, green-up and core area, cached per year and per edge;
+* ``PatchAccountTerm`` - patch size-distribution accounts, through the incremental patch model;
+* ``RouteAccountTerm`` - route accounts, from the optimizer's per-block route deltas.
+
+``build_state_terms`` assembles them for a configured optimizer and names the options that still
+need the operator-registry engine. A target whose account a term owns is not given a resident
+column, so its penalty is never counted twice.
 
 Legacy engines
 ~~~~~~~~~~~~~~

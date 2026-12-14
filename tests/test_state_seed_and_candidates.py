@@ -127,10 +127,14 @@ def test_parse_time_limit_reads_hours_minutes_seconds() -> None:
 
 
 def test_the_state_guard_reports_only_what_contradicts_the_state_path() -> None:
-    """A parallel or spatial request is reported; a default or single-threaded one is not."""
+    """A parallel request is reported; a default, a single thread and a topology are not."""
     assert _state_unsupported_options({"threads": 8}) == []  # the declared default
     assert _state_unsupported_options({"threads": 1}) == []  # exactly what the state path does
-    assert _state_unsupported_options({"topology": None}) == []  # the declared default
+    # topology, patch accounts and route accounts are priced by the move terms now, so the
+    # static guard no longer reports them; a configuration the terms cannot price is
+    # reported by build_state_terms instead.
+    assert _state_unsupported_options({"topology": Path("topology.csv")}) == []
+    assert _state_unsupported_options({"patch_accounts": Path("patches.yaml")}) == []
 
     assert _state_unsupported_options({"threads": 2}) == ["threads"]
-    assert _state_unsupported_options({"topology": Path("topology.csv")}) == ["topology"]
+    assert _state_unsupported_options({"carbon_package": Path("carbon")}) == ["carbon_package"]

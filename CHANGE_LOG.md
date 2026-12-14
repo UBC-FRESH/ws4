@@ -5963,3 +5963,18 @@ tests: 129 passed. Dashboard: `OVERALL: GREEN`.
   resident-page part. The larger win is for terms whose rejection would otherwise be re-priced.
 - The rewrite changes the arithmetic order, so a seed no longer reproduces a pre-change trajectory
   exactly; a given seed is still deterministic.
+
+## 2026-12-14
+
+- ws4's own spatial penalties and patch and route accounts now ride the state search through the
+  move-term hook, so `ws4 optimize` no longer falls back for them. `ws4.opt.state_terms` adds
+  `SpatialPenaltyTerm` (opening size, green-up and core area, cached per year and per adjacency
+  edge), `PatchAccountTerm` (through the incremental patch model) and `RouteAccountTerm` (from the
+  optimizer's per-block route deltas), plus `build_state_terms`, which assembles them and names the
+  options that still need the operator-registry engine.
+- A target whose account a term owns is no longer given a resident column, so its penalty is priced
+  once. With terms present the run verifies itself against the operator-registry evaluator over the
+  same schedule.
+- The fallback now covers only what the terms cannot price: a relaxation bound, a parallel search,
+  a route configuration with delivery targets, opened roads, per-segment build and maintain accounts
+  or duplicate accounts, and the spread, carbon, scenario and SDMD options.
