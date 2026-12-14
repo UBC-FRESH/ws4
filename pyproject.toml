@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "ws4"
 version = "0.2.0"
 description = "WS4: Wood Supply Simulation System (Spatially explicit)"
-authors = [{name = "FRESH Lab", email = "noreply@example.org"}]
+authors = [{name = "FRESH Lab", email = "gregory.paradis@ubc.ca"}]
 requires-python = ">=3.11"
 readme = "README.md"
 license = "Apache-2.0"
