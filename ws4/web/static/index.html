@@ -598,7 +598,12 @@
       </div>
       <div id="workspace-sdmd" class="workspace" role="tabpanel" aria-labelledby="ws-sdmd" hidden>
         <section id="tab-sdmd" role="tabpanel" aria-labelledby="ws-sdmd">
-          <h2>AU Explorer</h2>
+          <h2>SDMD</h2>
+          <details id="sdmd-atlas-panel" class="sdmd-coverage" open>
+            <summary>Reviewed atlas <span id="sdmd-atlas-count" class="hint"></span></summary>
+            <label>Diagram <select id="sdmd-atlas-diagram"></select></label>
+            <div id="sdmd-atlas-detail" class="sdmd-coverage-detail"></div>
+          </details>
           <details id="sdmd-coverage-panel" class="sdmd-coverage" open>
             <summary>BC coverage <span id="sdmd-coverage-count" class="hint"></span></summary>
             <div class="sdmd-coverage-controls">
@@ -615,8 +620,8 @@
             <label>Source <select id="sdmd-source"><option value="">All sources</option></select></label>
           </div>
           <p id="sdmd-au-meta" class="hint"></p>
-          <h3>Constraints</h3>
-          <p class="hint">Every regime needs a row. A denied regime is valid; any other finding blocks the save.</p>
+          <h3 id="sdmd-constraints-title">Constraints</h3>
+          <p id="sdmd-constraints-hint" class="hint">Every regime needs a row. A denied regime is valid; any other finding blocks the save.</p>
           <div id="sdmd-regime-editor" class="sdmd-regime-editor"></div>
           <div class="sdmd-editor-actions">
             <button id="sdmd-save" type="button">Save constraint set</button>
@@ -693,6 +698,7 @@
           <span id="sdmd-trajectory-status" class="hint"></span>
           <span id="sdmd-preview-badge" class="badge" hidden></span>
         </div>
+        <button id="sdmd-atlas-back" type="button" hidden>Back to AU Explorer</button>
       </div>
       <div class="sdmd-layout">
         <div class="sdmd-main">
@@ -832,6 +838,6 @@
     <p class="hint">Shortcuts pause while typing in an input, select, or editor.</p>
   </dialog>
   <script src="static/vendor/maplibre-gl.js"></script>
-  <script type="module" src="static/app.js?v=118"></script>
+  <script type="module" src="static/app.js?v=120"></script>
 </body>
 </html>
