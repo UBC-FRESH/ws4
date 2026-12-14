@@ -6186,3 +6186,13 @@ tests: 129 passed. Dashboard: `OVERALL: GREEN`.
   claim edits are recorded for maintainer approval.
   Evidence: `notes/reviews/fire-behaviour-literature-review.md`;
   `aoi/v2/control/c3-fuel-swap.json` in the archive.
+
+- P164: implemented the seven claim edits the literature review proposed, on maintainer instruction.
+  The manuscript now reports the archive artifact values (25.6 percent same class, 76.4 percent
+  within one class, 1.15 classes over 3,994,152 cells), states the bound on the comparison, and
+  narrows contribution 3 to the finding. The review note and the checkpoint note are corrected to
+  the same artifact values; the earlier 25.8 percent, 76.8 percent, 1.14 classes and 3,970,927 cells
+  came from an ad-hoc recomputation that excluded cells the published map marks as non-fuel. The
+  manuscript quotes no third-party text; the publisher's limitation and the papers' findings are
+  paraphrased. Evidence: manuscript `042a0c9`, submission check passing;
+  `notes/reviews/fire-behaviour-literature-review.md`.

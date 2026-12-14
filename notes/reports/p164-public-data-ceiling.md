@@ -13,8 +13,8 @@ Manuscript: `UBC-FRESH/fresh_ws4_fire_regime_manuscript` at `01d1ddf`
 With everything the public record provides — the published BC Wildfire Service fuel-type layer, the
 public station records, the documented process of the published head fire intensity map, and a fire
 behaviour layer that reproduces the reference Canadian implementation exactly — the WS4 model
-reproduces the published map's pattern and not its values. The best construction puts 76.8 percent
-of the 3,970,927 comparable cells within one published class, with a mean class difference of 1.14
+reproduces the published map's pattern and not its values. The best construction puts 76.4 percent
+of the 3,994,152 comparable cells within one published class, with a mean class difference of 1.15
 classes and a class correlation of 0.626. Two fuel types carry the residual. Neither is reachable
 with public data, and — after the literature review — neither is resolvable by this comparison at
 all: the C-3 residual is smaller than the fire behaviour system's own published field error and
@@ -25,15 +25,18 @@ documented process on public inputs, and it is the state this note records.
 
 | Measure | Best construction (per-cell station weather, slope ignored) |
 | --- | ---: |
-| Same published class | 25.8% |
-| Within one class | 76.8% |
-| Within two classes | 89.8% |
-| Mean class difference | 1.14 |
+| Same published class | 25.6% |
+| Within one class | 76.4% |
+| Within two classes | 89.4% |
+| Mean class difference | 1.15 |
 | Class correlation | 0.626 |
 
 The publisher's own limitation list states that the 90th-percentile head fire intensity excludes
 slope influences and higher-than-average wind speed. Implementing that raises the agreement from
-73.9 to 76.8 percent within one class. See `notes/reviews/fire-behaviour-literature-review.md`.
+73.3 to 76.4 percent within one class. Every figure here is the archive artifact's own value; an
+earlier version of this note quoted 25.8 percent, 76.8 percent, 1.14 classes and 3,970,927 cells
+from an ad-hoc recomputation that excluded cells the published map marks as non-fuel. See
+`notes/reviews/fire-behaviour-literature-review.md`.
 
 The best exact-class agreement over all constructions tested is 37.5 percent, from the day whose
 FWI sits at the 90th percentile, at the cost of within-one-class agreement.
@@ -44,6 +47,8 @@ FWI sits at the 90th percentile, at the cost of within-one-class agreement.
 | --- | ---: | ---: | ---: | ---: |
 | 90th-percentile FFMC, BUI, wind — per point | 24.1% | 73.3% | 1.20 | 0.629 |
 | 90th-percentile FFMC, BUI, wind — per cell | 23.2% | 73.9% | 1.18 | 0.627 |
+| Slope ignored — per point | 26.8% | 75.1% | 1.16 | 0.626 |
+| **Slope ignored — per cell** | **25.6%** | **76.4%** | **1.15** | 0.626 |
 | Day at the 90th-percentile FWI | 37.5% | 58.9% | 1.43 | 0.504 |
 | 90th-percentile ISI with derived wind | 32.4% | 65.2% | 1.28 | 0.565 |
 | Literal two-step: sea-level C-2 ranking, adjust back | 34.9% | 56.1% | 1.66 | 0.456 |
@@ -69,7 +74,8 @@ disagree about, reported in `aoi/v2/control/c3-fuel-swap.json`.
   offset, and it cannot close the gap because neither the WS4 layer nor the reference implementation
   applies a crown rate of spread outside C-6. The literature review added two bounds that put this
   residual inside published uncertainty: FBP's measured field error in C-3 is 1.5 to 4.6 published
-  class widths at this study's median intensity (Liu et al. 2026), and retyping the cells the two
+  class widths at this study's median intensity (Liu et al. 2026), against a mean absolute
+  difference of 1.15 classes here, and retyping the cells the two
   public fuel layers disagree about moves them by 2.09 classes
   (`aoi/v2/control/c3-fuel-swap.json`). Neither bound identifies the cause.
 - **S-2, three classes high.** Recomputing those cells under every published fuel type reproduces

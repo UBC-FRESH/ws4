@@ -2,7 +2,7 @@
 
 Date: 2026-12-14
 Phase: P164
-Status: review
+Status: review, proposals implemented
 Related: `notes/reports/p164-public-data-ceiling.md`; `notes/reports/p164-14-psta-process.md`;
 `notes/reports/p164-15-station-weather.md`
 
@@ -17,7 +17,8 @@ A second pass read, in full, the two 2026 studies that bear most directly on the
 residual — the lodgepole pine field evaluation of four fire behaviour models and the northeastern
 British Columbia comparison of BurnP3+ with the Provincial Strategic Threat Analysis — and added a
 third that compares the same two threat models on the coast. What they change is in
-"What the second pass changed".
+"What the second pass changed". The maintainer then instructed that the proposed claim edits be
+implemented; the record of what was done is in "Implementation record".
 
 ## State of the art
 
@@ -26,19 +27,18 @@ third that compares the same two threat models on the coast. What they change is
 The established practice is coarse-grained: parameters are adjusted until simulated fire-size
 distributions, burned area, or the slope of a log-log size plot agree with the historical record
 (Finney et al. 2011; reviewed in the 2019 *International Journal of Wildland Fire* review of
-burn-probability modelling, which states that "there is no standard recipe for BP model
-calibration" and that validation "can be challenging, if not impossible in some cases").
+burn-probability modelling, which reports that no standard calibration recipe exists and that
+validation can be difficult or impossible in some cases).
 
 That practice has been criticised and improved. PiRPLO (2025, *Stochastic Environmental Research and
 Risk Assessment*) introduces a loss function derived from Poisson-process deviance over the joint
 distribution of ignition location and fire size, and it:
 
-- calibrates fire duration "implicitly via a parametric hazard function that represents containment
-  effectiveness";
-- builds its historical calibration set by simulating fires "near the ignition space-time
-  coordinates of each historical fire";
+- represents containment effectiveness through a parametric hazard function on fire duration;
+- builds its historical calibration set by simulating fires close to the location and time of each
+  historical ignition;
 - uses leave-one-year-out and leave-one-out cross-validation, and reports the out-of-sample loss;
-- states that coarse-grained metrics "are uninformative about the small-scale patterns", so a
+- argues that coarse-grained metrics carry no information about small-scale patterns, so a
   calibration can look right and behave pathologically.
 
 The FSim Greece application (2025) calibrates per pyrome by comparing simulated and historical fire
@@ -66,9 +66,8 @@ region**.
   suppression factor that differs by region. The duration model found **fire size not
   statistically significant**; duration, quiescent-weather opportunities and fuel type carried the
   signal.
-- Initial-attack success is modelled statistically from response time, terrain difficulty and fire
-  behaviour (Ontario 2024; a California initial-attack index, 2025). Response time and its
-  interaction with terrain difficulty are influential.
+- Initial-attack success is modelled statistically from the operational record, and its definition
+  varies with agency objectives (Ontario 2024). A California initial-attack index followed in 2025.
 - A 2023 conceptual paper proposes four suppression categories, including fires that are
   self-contained by weather or fuels regardless of resources.
 
@@ -82,13 +81,13 @@ plots in interior British Columbia:
 - **58% of plots had no suitable FBP fuel type**;
 - the forest inventory under-predicts canopy cover by 9.4%, height by 3.6 m and live density by
   765 stems/ha;
-- canopy base height and canopy bulk density are not in the inventory and "can be approximated using
-  LiDAR, if calibrated to sufficiently dense field plot data".
+- canopy base height and canopy bulk density are not in the inventory and can be approximated from
+  LiDAR if it is calibrated to sufficiently dense field plot data.
 
 ### Field evaluation of fire behaviour models
 
 This is the literature the paper's fourth contribution has to be measured against, and it was
-represented by an unread citation until this pass.
+represented by an unread citation until the second pass.
 
 **Liu, Greene, Perrakis and Roeser (2026), *Ecological Informatics* 95, 103789,
 doi:10.1016/j.ecoinf.2026.103789.** Following a 2017 wildfire in the Quesnel Timber Supply Area,
@@ -111,9 +110,8 @@ Three findings matter here beyond the ranking:
 1. **FBP is the most wind-sensitive of the four and the most fuel-type-sensitive.** It produced the
    widest range of any model, roughly 8,321 to more than 45,000 kW/m, and the sign of its C-3 error
    flips between the median and the 75th wind percentile.
-2. **FBP's fuel types are rigid.** The authors report "no variance among plots; this reflects the
-   rigid nature of the FBP fuel types, wherein varying stand inputs produce identical outputs".
-   Within a fuel type, the FBP system cannot respond to stand structure at all.
+2. **FBP's fuel types are rigid.** The authors report no variation between plots, because different
+   stand inputs within a fuel type produce identical outputs.
 3. **The published acceptability benchmark is ±35%** (Cruz and Alexander 2013, applied by the
    authors). Only ConPyro with ladder fuels and CFIS at the higher wind percentiles fall inside it;
    FBP does not.
@@ -135,30 +133,30 @@ mountain pine beetle in the early 2000s.
 
 ### The published head fire intensity map
 
-- The 2017 PSTA update lists as a limitation that the 90th-percentile head fire intensity "represents
-  a near worst-case scenario that doesn't include slope influences and higher than average wind
-  speed", and that weather stations are irregularly distributed and sit at lower elevations than
-  the terrain they represent.
+- The 2017 PSTA update lists as a limitation that the 90th-percentile head fire intensity is a
+  near worst-case scenario that excludes slope influences and higher-than-average wind speed, and
+  that weather stations are irregularly distributed and sit at lower elevations than the terrain
+  they represent.
 - The fuel vintage is stated as "early 2021" in the catalogue record and "early 2017" in the raster
   service description.
 
 Three 2026 studies compare against the published map or its fuel layer, and all three were read in
-full for this pass.
+full for the second pass.
 
 **Stapleton (2026), Master of Geomatics for Environmental Management, doi:10.5683/SP3/9U7Q0G.**
 Compared PSTA with BurnP3+ across seven study areas in northeastern British Columbia — the same
 region as this study. Slope, elevation, aspect, heat load index and topographic wetness index had
 little impact on threat ratings in either model; fuel type, principally C-2, drove the higher
-ratings. PSTA's high weight on its head fire intensity layer is what pushes its ratings higher
+ratings. PSTA's heavy weight on its head fire intensity layer is what pushes its ratings higher
 overall. BurnP3+ was judged better for detailed local analysis; PSTA still identifies areas that
 could carry high-intensity fire.
 
 **Gauci (2026), Master of Geomatics for Environmental Management, doi:10.5683/SP3/CNX7AT.** The same
 two models across six coastal and mountainous southwestern communities. PSTA produced higher threat
-scores everywhere and nearly 90% of its variation was explained by a single fuel-related input, so
-it is not tailored to regional differences. Agreement between the two models was high in
-mountainous areas with stable conditions and low on the coast; BurnP3+'s optimal geographically
-weighted bandwidth was six times smaller.
+scores everywhere, and most of its variation was explained by one fuel-related input, so it is not
+tailored to regional differences. Agreement between the two models was high in mountainous areas
+with stable conditions and low on the coast; BurnP3+'s optimal geographically weighted bandwidth was
+six times smaller.
 
 **Liu et al. (2026), above.** Evaluates the fire behaviour system the published map is built on,
 against field evidence, in a neighbouring unit.
@@ -171,7 +169,7 @@ against field evidence, in a neighbouring unit.
 | The potential sample's start-day rule decides the answer | **Open as a diagnosis.** The paper's start-day control is a clean demonstration; the underlying point that sampling decides the simulated distribution is implicit in the calibration literature. |
 | Containment information is the missing ingredient | **Open as a finding, not as a design.** Simulating near historical ignitions and fitting a duration hazard are established (PiRPLO; FSim). What the paper adds is the demonstration that the modelled size of a real ignition carries no information about its recorded size, and that the BC public record has no response time. |
 | A reproducible, artifact-controlled regional compilation | **Open as engineering.** The artifact quantification is concrete and useful. The fuel-map disagreement it reports is confirmatory of Baron et al. (2024), whose 26% provincial-national scaling agreement matches the 27.6% this work measured between VRI and the national grid. |
-| An external check against the published head fire intensity map | **Narrower than the paper implies.** Two 2026 theses already compare PSTA with a simulation-based model, one of them in this study's own region, and a 2026 field evaluation measures the fire behaviour system PSTA is built on. What the paper adds is a five-TSA cell-level comparison with its residuals stated and, after this pass, a bound on what such a comparison can resolve. |
+| An external check against the published head fire intensity map | **Narrower than the paper implied.** Two 2026 theses already compare PSTA with a simulation-based model, one of them in this study's own region, and a 2026 field evaluation measures the fire behaviour system PSTA is built on. What the paper adds is a five-TSA cell-level comparison with its residuals stated and, after this pass, a bound on what such a comparison can resolve. |
 
 ## Re-evaluated contributions
 
@@ -179,7 +177,7 @@ against field evidence, in a neighbouring unit.
 | --- | --- |
 | 1. Reproducible regional compilation with artifact controls | **Solid, partly confirmatory.** The artifact controls and their quantified effects are a real contribution. The fuel-map disagreement confirms published work rather than discovering it. |
 | 2. Artifact-controlled leave-one-unit-out calibration experiment | **A well-evidenced negative result, incremental in method.** The unit-level transfer test is less common than year-level cross-validation but is not a new idea. The result — held-out ratios 0.22 to 2.96, all five intervals excluding one — stands. |
-| 3. Replay design that identifies containment as the missing ingredient | **The finding is the contribution, not the design.** The design exists in the literature and in operational systems. The finding that modelled potential size carries no information about recorded size is consistent with FSim's duration model, where fire size was not a significant predictor. The absence of response time in the BC public record is a concrete data gap, and the literature shows response time is a key predictor. |
+| 3. Replay design that identifies containment as the missing ingredient | **The finding is the contribution, not the design.** The design exists in the literature and in operational systems. The finding that modelled potential size carries no information about recorded size is consistent with FSim's duration model, where fire size was not a significant predictor. The absence of response time in the BC public record is a concrete data gap. |
 | 4. Consistency check against the published head fire intensity map | **Moderate, and now bounded.** A new region, a documented process, two stated residuals, and — after this pass — a stated limit on what the comparison can discriminate. It is a consistency check against a modelled product, not validation, and the published map is built on a fire behaviour system whose own field error is larger than this study's residuals. |
 
 ## What the review changed in the work
@@ -188,19 +186,26 @@ against field evidence, in a neighbouring unit.
 
 The published layer's limitation list says the 90th-percentile head fire intensity excludes slope
 influences and higher-than-average wind speed. Our documented-process run applied the documented
-wind-slope alignment instead. Both were run:
+wind-slope alignment instead. Both were run. Every figure below is taken from the archive's own
+consistency artifacts, and the within-two and within-three shares are computed from the confusion
+matrix each artifact records:
 
-| Variant | Exact class | Within one class | Within two | Mean class difference | Correlation |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Wind aligned upslope, per point | 24.1% | 73.3% | 90.2% | 1.20 | 0.629 |
-| Slope ignored, per point | 27.0% | 75.5% | 89.3% | 1.14 | 0.626 |
-| **Slope ignored, per cell** | **25.8%** | **76.8%** | 89.8% | **1.14** | 0.626 |
+| Variant | Cells | Exact | Within one | Within two | Within three | Mean difference | Correlation |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Wind aligned upslope, per point | 4,451,146 | 24.1% | 73.3% | 89.7% | 96.1% | 1.20 | 0.629 |
+| Slope ignored, per point | 4,485,658 | 26.8% | 75.1% | 89.0% | 96.0% | 1.16 | 0.626 |
+| **Slope ignored, per cell** | **3,994,152** | **25.6%** | **76.4%** | 89.4% | 96.0% | **1.15** | 0.626 |
 
 Ignoring slope, as the publisher's own limitation list states, improves the agreement. The best
-documented-process result is now 25.8 percent same class and 76.8 percent within one class over
-3,970,927 cells, with a mean class difference of 1.14 classes. C-3 remains one class low and S-2
-three classes high. Stapleton's finding that topography has little influence on either threat model
-is consistent with this, though her result is about threat ratings and not about intensity.
+documented-process result is 25.6 percent same class and 76.4 percent within one class over
+3,994,152 cells, with a mean class difference of 1.15 classes. The per-cell variant compares fewer
+cells because its weather interpolation is defined on the study-area mask, while the published fuel
+layer extends beyond the study-area boundary. C-3 remains one class low and S-2 three classes high.
+
+An earlier version of this note and of the checkpoint note quoted 25.8 percent, 76.8 percent, 1.14
+classes and 3,970,927 cells. Those came from an ad-hoc recomputation that excluded cells the
+published map marks as non-fuel. The archive's artifacts are the contract, and the manuscript now
+reports the artifact values.
 
 ## What the second pass changed
 
@@ -216,7 +221,7 @@ study's published class widths, at this study's own median intensities:
 | C-3 | 6,541 kW/m (class 5) | 4,000 kW/m | −5,844 to −8,013 kW/m at the median wind percentile | 1.5–2.0 |
 | C-2 | 22,590 kW/m (class 7) | 12,000 kW/m | 11,903–34,128 kW/m | 1.0–2.8 |
 
-This study's mean absolute difference against the published map is **1.14 classes**. FBP's published
+This study's mean absolute difference against the published map is **1.15 classes**. FBP's published
 field error in these fuel types is **1.0 to 4.6 class widths**. The residuals are therefore inside
 the fire behaviour system's own measured uncertainty, and a model-to-model comparison cannot
 distinguish "this reproduction differs" from "the FBP system is uncertain at this scale".
@@ -224,12 +229,11 @@ distinguish "this reproduction differs" from "the FBP system is uncertain at thi
 For scale, the published acceptability benchmark for a fire behaviour model is ±35% (Cruz and
 Alexander 2013). At this study's median intensities that is 0.57 of a class for C-3 and 0.66 for
 C-2 — smaller than one published class. The benchmark is defined for a model against an
-observation, so it does not apply to this comparison, but it shows that one class is the unit in
-which fire behaviour models are normally judged to be right.
+observation, so it does not apply to this comparison, and it was not added to the manuscript.
 
 ### A public fuel-layer disagreement alone is large enough to produce the C-3 residual
 
-Liu et al. report that FBP fuel types are rigid: within a fuel type, varying stand inputs produce
+Liu et al. report that FBP fuel types are rigid: within a fuel type, different stand inputs produce
 identical outputs. That means a C-3 residual cannot come from stand structure; it can only come from
 weather, the terrain treatment, or the fuel type assigned. The first two were tested and refuted in
 the checkpoint note. The third is testable with public data, because two public fuel layers cover
@@ -275,29 +279,30 @@ disagree by more than that.
 - **The slope question.** The field evaluation site is planar, so it cannot confirm or refute the
   slope limitation. That finding rests on the publisher's own limitation list alone.
 
-## Proposed edits to the manuscript's claims
+## Implementation record
 
-These are proposals; the claims are the maintainer's to set.
+The maintainer instructed that the proposed claim edits be implemented. Each proposal, where it
+landed, and any deviation:
 
-1. **Narrow contribution 3** to the finding rather than the design, and cite PiRPLO (2025), the
-   FSim containment algorithm (2025), and the initial-attack literature.
-2. **Cite Baron et al. (2024)** where the paper reports fuel-layer disagreement, and present the
-   27.6 percent figure as consistent with their 26 percent rather than as a new finding.
-3. **Cite Liu et al. (2026), Stapleton (2026), and Gauci (2026)** in the head fire intensity
-   section. Liu et al. is the field evidence for the system the published map is built on; the two
-   theses are the existing comparisons against the map itself.
-4. **Add the slope limitation** to the methods and to the comparison: the published layer excludes
-   slope, and the flat variant is the better match.
-5. **Note the ERA5 peak-fire-weather bias** (about 25 percent low against stations) as a limitation
-   of the archive's weather record, and note that overwintering the Drought Code is recommended and
-   is not implemented.
-6. **State the bound on the comparison.** Report that FBP's published field error in C-2 and C-3 is
-   1.0 to 4.6 published class widths at this study's median intensities, and that a public
-   fuel-layer disagreement alone moves the disputed C-3 cells by 2.09 classes, so a one-class
-   residual is inside both bounds. This turns "the residual was not closed" into "the comparison
-   cannot resolve a residual of this size", which is the defensible claim.
-7. **Keep S-2 stated as unexplained**, and say why the bound above does not reach it: the mosaic
-   has no S-2 code and the field evaluation did not study it.
+| # | Proposal | Where it landed | Note |
+| --- | --- | --- | --- |
+| 1 | Narrow contribution 3 to the finding; cite PiRPLO, the FSim containment algorithm, and the initial-attack literature | Introduction, final paragraph; Discussion, containment and calibration-experience subsections | The Introduction now calls it a replay result and states that the design is established practice |
+| 2 | Cite Baron et al. where fuel-layer disagreement is reported; present 27.6% as consistent with their 26% | Discussion, design-choices subsection | The manuscript did not previously report 27.6%; it is now stated as the VRI-derived against national-grid agreement |
+| 3 | Cite Liu et al., Stapleton, Gauci in the head fire intensity section | Results and Discussion | |
+| 4 | Add the slope limitation to methods and comparison; report the flat variant | Methods, Results table, Discussion | Both variants are reported; the flat per-cell variant is the headline |
+| 5 | Note the ERA5 peak-fire-weather bias and the missing Drought Code overwintering | Discussion, Limitations | |
+| 6 | State the bound on the comparison | Results and Discussion | Reported as 1.5 to 4.6 class widths for C-3 and 1.0 to 2.8 for C-2, and a 2.09-class fuel-layer shift |
+| 7 | Keep S-2 stated as unexplained, with the reason | Results, Discussion, Conclusion | |
+
+Deviations from the proposals as written:
+
+- The ±35% acceptability benchmark was not added to the manuscript; the bound is stated in class
+  widths instead, and the benchmark applies to model-against-observation rather than to this
+  comparison.
+- The manuscript reports the archive artifact values (25.6 percent, 76.4 percent, 1.15 classes over
+  3,994,152 cells), not the ad-hoc values this note previously carried.
+- No verbatim third-party text is quoted in the manuscript; the publisher's limitation and the
+  papers' findings are paraphrased, per the project's provenance rule.
 
 ## What this review does not settle
 
