@@ -274,6 +274,8 @@ Working notes for WS4. Notes are living: update them in the same change set as t
   defect it exposed, and the replay and PSTA comparisons on the new record.
 - `reports/p164-13-psta-consistency.md` — P164.13 per-cell behaviour export and the consistency
   check against the published PSTA head fire intensity classes.
+- `reports/p164-14-psta-process.md` — P164.14 replication of the documented PSTA process, the
+  `cffdrs` cross-check, and the fuel-specific residual.
 - `reports/p164-9-retention-model.md` — superseded TSA24-only retention model, temporal holdout,
   and null transfer.
 - `reports/p164-manuscript-portfolio.md` — superseded four-draft portfolio and the single-paper

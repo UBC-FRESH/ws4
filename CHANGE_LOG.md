@@ -6013,3 +6013,20 @@ tests: 129 passed. Dashboard: `OVERALL: GREEN`.
   `notes/reports/p164-11-era5-land-weather.md`; archive `5f215d6`. Dashboard: **RED** on tests
   coverage 89.32% (pre-existing; coverage measures `scripts/` only); lint, format, types, validator,
   docs, and docstrings pass.
+
+## 2026-12-14
+
+- P164.14: replicated the documented process behind the published PSTA head fire intensity map with
+  the WS4 fire-behaviour model. The published BC Wildfire Service fuel-type polygons now drive the
+  fuel input (2,876,948 polygons, 4,702,805 mosaic cells, no unmapped published name), the weather
+  is the 90th-percentile fire-season weather, and the wind is aligned upslope as the PSTA
+  documentation states. The WS4 FBP was first checked against `cffdrs` 1.9.2 and agrees exactly for
+  nine fuel types, so the model is not the source of the gap. Run the documented way, the class
+  correlation with the published map rises from 0.245 to 0.367, the share of cells within one class
+  from 20.3 to 48.6 percent, and the mean class difference falls from 3.13 to 2.05. The residual is
+  fuel-specific: C-3 is far below the published class and S-2 is far above, and no single wind
+  scale reconciles them, which points at the station-interpolated weather and the site-specific
+  crown base height the archive does not have. Evidence:
+  `notes/reports/p164-14-psta-process.md`; archive `7b38a80`. Dashboard: **RED** on tests coverage
+  89.32% (pre-existing; coverage measures `scripts/` only); lint, format, types, validator, docs,
+  and docstrings pass.

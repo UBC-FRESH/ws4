@@ -4947,6 +4947,7 @@ decisions.
 - [ ] P164.11 ERA5-Land daily weather and full-season spin-up (#1449)
 - [x] P164.12 Effective-resolution table and resolution sensitivity (#1450)
 - [x] P164.13 PSTA external consistency check (#1451)
+- [x] P164.14 Replicate the documented PSTA head fire intensity process (#1454)
 
 Transfer note (2026-12-13): P164.10 to P164.13 carry four findings across from the Kamloops Fire
 Centre fuel-mapping work, which is a parallel implementation in
@@ -4958,6 +4959,10 @@ ERA5-Land daily at 13:00 local with a full-season spin-up and mean plus percenti
 measured 100 m to 200 m coarsening result says resolution is a first-order sensitivity. Its PSTA
 comparison is the only external fire-behaviour check available to either project. Each task issue
 states the scope, the acceptance criteria, and the evidence it starts from.
+
+Task note (2026-12-14): P164.14 follows from P164.13. The published PSTA head fire intensity map
+documents its own process, and the WS4 comparison did not use the documented inputs. The task
+replicates that process with the WS4 FBP implementation and reports what remains different.
 
 Scope note (2026-12-13): P164.9 has grown past its title. It now covers the five-TSA
 artifact-controlled pipeline and the canonical manuscript: one vegetation source on one 250 m
