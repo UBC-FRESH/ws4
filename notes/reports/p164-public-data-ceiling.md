@@ -5,19 +5,21 @@ Date: 2026-12-14
 Status: checkpoint
 Parent issue: #977
 Task issues: #1448, #1449, #1450, #1451, #1454, #1456
-Archive: `UBC-FRESH/fresh_ws4_fire_regime_repro` at `7d6698a`
-Manuscript: `UBC-FRESH/fresh_ws4_fire_regime_manuscript` at `e6a33a7`
+Archive: `UBC-FRESH/fresh_ws4_fire_regime_repro` at `66a6b18`
+Manuscript: `UBC-FRESH/fresh_ws4_fire_regime_manuscript` at `01d1ddf`
 
 ## The checkpoint in one paragraph
 
 With everything the public record provides — the published BC Wildfire Service fuel-type layer, the
 public station records, the documented process of the published head fire intensity map, and a fire
 behaviour layer that reproduces the reference Canadian implementation exactly — the WS4 model
-reproduces the published map's pattern and not its values. The best construction puts 73.9 percent
-of the 3,964,273 comparable cells within one published class, with a mean class difference of 1.18
-classes and a class correlation of 0.627. Two fuel types carry the residual and neither is reachable
-with public data. This is the ceiling of the documented process on public inputs, and it is the
-state this note records.
+reproduces the published map's pattern and not its values. The best construction puts 76.8 percent
+of the 3,970,927 comparable cells within one published class, with a mean class difference of 1.14
+classes and a class correlation of 0.626. Two fuel types carry the residual. Neither is reachable
+with public data, and — after the literature review — neither is resolvable by this comparison at
+all: the C-3 residual is smaller than the fire behaviour system's own published field error and
+smaller than the disagreement between the two public fuel layers. This is the ceiling of the
+documented process on public inputs, and it is the state this note records.
 
 ## The number
 
@@ -55,7 +57,9 @@ FWI sits at the 90th percentile, at the cost of within-one-class agreement.
 Also tested and reported in the task notes: the documented green-up switch (mixedwood polygons typed
 as the green variant), the cross-check of the WS4 fire behaviour layer against `cffdrs` 1.9.2
 (exact agreement on nine fuel types), the S-2 cells recomputed under every published fuel type, and
-the C-3 cells binned by canopy closure, projected height, and live stems per hectare.
+the C-3 cells binned by canopy closure, projected height, and live stems per hectare. The literature
+review added one more: a paired fuel-type swap on the 661,770 cells the two public fuel layers
+disagree about, reported in `aoi/v2/control/c3-fuel-swap.json`.
 
 ## What is not reachable with public data
 
@@ -63,9 +67,15 @@ the C-3 cells binned by canopy closure, projected height, and live stems per hec
   structure: the published share in class 6 or higher is 0.15 to 0.20 above the model's in every
   canopy quartile. A stand-level crown base height explains part of the variation and none of the
   offset, and it cannot close the gap because neither the WS4 layer nor the reference implementation
-  applies a crown rate of spread outside C-6.
+  applies a crown rate of spread outside C-6. The literature review added two bounds that put this
+  residual inside published uncertainty: FBP's measured field error in C-3 is 1.5 to 4.6 published
+  class widths at this study's median intensity (Liu et al. 2026), and retyping the cells the two
+  public fuel layers disagree about moves them by 2.09 classes
+  (`aoi/v2/control/c3-fuel-swap.json`). Neither bound identifies the cause.
 - **S-2, three classes high.** Recomputing those cells under every published fuel type reproduces
-  none of them; the closest is C-3, which matches the median but still differs by 2.07 classes.
+  none of them; the closest is C-3, which matches the median but still differs by 2.07 classes. The
+  fuel-swap audit cannot reach it either, because the VRI-plus-CanFG mosaic has no S-2 code, and
+  the 2026 field evaluation studied C-2 and C-3.
 - **The publisher's own inputs.** The 90th-percentile weather interpolation is not published, the
   layer carries no weather attribute, no canopy base height or crown fuel load dataset exists, and
   the detailed method is in a draft 2017 report held at BC Wildfire Service headquarters. The
@@ -86,8 +96,11 @@ the C-3 cells binned by canopy closure, projected height, and live stems per hec
 ## What would change the answer
 
 A data request to the BC Wildfire Service for the 90th-percentile weather interpolation and the
-canopy parameters used in the published raster. That is the only route that can close the C-3 and
-S-2 residuals, and it is an external request that needs maintainer approval.
+canopy parameters used in the published raster. That is the only route that can identify the cause
+of the C-3 and S-2 residuals, and it is an external request that needs maintainer approval. Without
+it, the honest statement is the one the literature review supports: the residuals are smaller than
+the fire behaviour system's own measured field error and smaller than the disagreement between the
+two public fuel layers, so the comparison cannot resolve them.
 
 ## Roadmap review
 

@@ -6172,3 +6172,17 @@ tests: 129 passed. Dashboard: `OVERALL: GREEN`.
   excludes slope influences, and ignoring slope raises the agreement from 73.9 to 76.8 percent
   within one class. Proposed edits to the manuscript's claims are recorded for maintainer approval.
   Evidence: `notes/reviews/fire-behaviour-literature-review.md`.
+
+- P164: read, in full, the two 2026 studies the literature review had left unread — the lodgepole
+  pine field evaluation of four fire behaviour models (Liu et al. 2026, Ecological Informatics 95,
+  103789) and the northeastern British Columbia comparison of BurnP3+ with the Provincial Strategic
+  Threat Analysis (Stapleton 2026) — and a third comparing the same two threat models on the coast
+  (Gauci 2026). The residuals are smaller than the fire behaviour system's own published field
+  error: FBP's measured error in C-2 and C-3 is 1.0 to 4.6 published class widths at this study's
+  median intensities, against a mean absolute difference of 1.14 classes. A new paired fuel-type
+  swap on the 661,770 cells the two public fuel layers disagree about moves them by 2.09 classes,
+  so the one-class C-3 residual is inside both bounds and the comparison cannot resolve it. S-2 is
+  unaffected: the mosaic has no S-2 code and the field evaluation studied C-2 and C-3. Proposed
+  claim edits are recorded for maintainer approval.
+  Evidence: `notes/reviews/fire-behaviour-literature-review.md`;
+  `aoi/v2/control/c3-fuel-swap.json` in the archive.

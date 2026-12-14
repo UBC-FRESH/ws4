@@ -1,0 +1,8 @@
+region_blocks=6349 eligible=1643 selected=20 area=1907.7 source_events=1
+{
+  "iterations": 2,
+  "evaluated": 181,
+  "best_objective": 0.0,
+  "elapsed_seconds": 475.3,
+  "optimize_seconds": 35.7
+}

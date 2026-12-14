@@ -1,0 +1,26 @@
+source_events=16
+tasks=112
+optimized=20/112
+optimized=40/112
+optimized=60/112
+optimized=80/112
+optimized=100/112
+schedule_events=179
+{
+  "tiles": 112,
+  "schedule_events": 179,
+  "schedule_blocks": 179,
+  "elapsed_seconds": 655.5,
+  "accounts": {
+    "bridge.volume_m3": 859981233.8646886,
+    "fire.burned_area_ha_total": 74.24751552795031,
+    "fire.count_total": 16.0,
+    "harvest.area_ha_total": 20775.6,
+    "harvest.count_total": 5.0,
+    "regeneration.count_total": 0.0,
+    "salvage.count_total": 0.0,
+    "state.biomass_t": 480589755.5893231,
+    "state.fuel_t": 81431429.83082452,
+    "state.snag_t": 275.37796206337634
+  }
+}
