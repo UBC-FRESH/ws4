@@ -497,6 +497,24 @@ def _tile_tolerance(zoom: int) -> float:
     return 50.0
 
 
+def _source_tolerance(tolerance: float, source_crs: str) -> float:
+    """Return a metre tolerance in the source CRS units.
+
+    Tile tolerances are metres. A WGS84 source uses degrees, so a raw metre
+    value collapses block polygons to triangles. Scale for geographic CRSs.
+    """
+    if tolerance <= 0:
+        return 0.0
+    try:
+        from pyproj import CRS
+
+        if CRS(source_crs).is_geographic:
+            return tolerance / 111_320.0
+    except Exception:
+        pass
+    return tolerance
+
+
 def _tile_coordinates(
     geometry: BaseGeometry,
     bounds: tuple[float, float, float, float],
@@ -3842,7 +3860,7 @@ def create_app(
             mercator.left, mercator.bottom, mercator.right, mercator.top
         )
         tile_box = box(*source_bounds)
-        tolerance = _tile_tolerance(z)
+        tolerance = _source_tolerance(_tile_tolerance(z), source_crs)
         indices = [int(index) for index in entry_a["tree"].query(tile_box)]
         features: list[dict[str, Any]] = []
 
@@ -3969,7 +3987,7 @@ def create_app(
             mercator.left, mercator.bottom, mercator.right, mercator.top
         )
         tile_box = box(*source_bounds)
-        tolerance = _tile_tolerance(z)
+        tolerance = _source_tolerance(_tile_tolerance(z), source_crs)
         indices = [int(index) for index in entry["tree"].query(tile_box)]
         indices = _sample_low_zoom(indices, layer, z)
         if z < 6 and layer != "blocks":
