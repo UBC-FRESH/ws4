@@ -547,11 +547,11 @@ deliverable. Each item names its task issue.
 - **Rebuild the weather grid on a noon basis.** `open`. Every replay and potential sample in the
   archive depends on the corrected POWER grid. The ERA5-Land record is the candidate replacement,
   and the decision is the maintainer's. Target: maintainer decision.
-- **Station-interpolated 90th-percentile fire weather.** `open`. The documented PSTA weather input
-  is a station interpolation; the archive substitutes an ERA5-Land grid whose 13:00 wind is an area
-  average and is lower than a station anemometer on a fire day. It is the dominant lever in the
-  PSTA head fire intensity comparison. Evidence: `notes/reports/p164-14-psta-process.md`. Target: a
-  new task under P164.
+- **Station-interpolated 90th-percentile fire weather.** `done`. The public BC Wildfire Service
+  station records now drive the PSTA comparison: 122 stations with at least five years of record,
+  median 90th-percentile FWI 24.0 and BUI 85.9 against 14.5 and 55.2 for the ERA5-Land substitute.
+  With it, 72.3 percent of the compared cells fall within one class of the published map. Evidence:
+  `notes/reports/p164-15-station-weather.md`. Target: P164.15 (#1456), closed.
 - **Resolution sensitivity.** `done`. The effective-resolution table is published and the replay was
   rerun at 500 m: the median modelled fire falls from 1,406.3 ha to 1,000.0 ha, the share at the
   raster floor rises from 20.4 to 30.4 percent, and the correlation with the record stays at zero.

@@ -119,9 +119,14 @@ crown rate of spread outside C-6.
 
 - **BCWS's station-interpolated 90th-percentile weather.** The archive substitutes ERA5-Land grid
   weather, whose 13:00 wind is an area average and is lower than a station anemometer on a fire
-  day. The wind is the dominant lever in the sensitivity above.
+  day. The wind is the dominant lever in the sensitivity above. **Resolved in P164.15**
+  (`notes/reports/p164-15-station-weather.md`): the station records are public, and with them 72.3
+  percent of the compared cells fall within one class of the published map.
 - **Site-specific crown base height and crown fuel load.** The published fuel layer does not carry
-  them, so the FBP defaults are used.
+  them, so the FBP defaults are used. **Settled by the public fuel-typing report**, which states
+  that those values are FBP constants applied categorically to the fuel types, "not considered user
+  inputs and not meant to be modified", and that the only fuel type with a user-specified crown base
+  height is C-6, which is not used in British Columbia.
 
 ## Answer to the question
 

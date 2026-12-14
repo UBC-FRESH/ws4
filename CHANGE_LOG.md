@@ -6030,3 +6030,17 @@ tests: 129 passed. Dashboard: `OVERALL: GREEN`.
   `notes/reports/p164-14-psta-process.md`; archive `7b38a80`. Dashboard: **RED** on tests coverage
   89.32% (pre-existing; coverage measures `scripts/` only); lint, format, types, validator, docs,
   and docstrings pass.
+
+- P164.15: replaced the ERA5-Land substitute with the documented weather input of the published PSTA
+  head fire intensity map, the 90th-percentile fire weather interpolated from the public BC Wildfire
+  Service station records. Twenty-four years of records (4.26 GB) were fetched; 122 stations in the
+  AOI have at least five years of record. The station 90th-percentile weather is much more severe
+  than the grid substitute: median 90th-percentile FWI 24.0 against 14.5 and BUI 85.9 against 55.2.
+  With it, 72.3 percent of the 4,451,146 compared cells fall within one class of the published map,
+  the mean class difference is 1.22 classes, and the class correlation is 0.624, against 48.6
+  percent, 2.05, and 0.367 with the substitute. Seven of nine fuel types match the published median
+  class exactly or within one class. The public fuel-typing report also settles the crown base
+  height question: it is an FBP constant, not a user input. Evidence:
+  `notes/reports/p164-15-station-weather.md`. Dashboard: **RED** on tests coverage 89.32%
+  (pre-existing; coverage measures `scripts/` only); lint, format, types, validator, docs, and
+  docstrings pass.

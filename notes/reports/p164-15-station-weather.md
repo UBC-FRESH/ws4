@@ -1,0 +1,118 @@
+# P164.15 Station-interpolated 90th-percentile fire weather
+
+Phase identifier: P164
+Task: P164.15
+Status: complete
+Parent issue: #977
+Task issue: #1456
+Date: 2026-12-14
+Related: `notes/reports/p164-14-psta-process.md`; `notes/reports/p164-11-era5-land-weather.md`
+
+## Operating rule for this task
+
+Every action traces to a written instruction: the maintainer instruction in the session that asked
+for the model to reproduce the published head fire intensity map, issue #1455, or this note. The
+full rule is `notes/working-rules.md`.
+
+## Question
+
+P164.14 replicated the documented process with the published fuel types and the documented wind
+assumption, but substituted an ERA5-Land grid for the documented weather input. The published map
+documents its weather as the 90th-percentile fire weather interpolated from the BC Wildfire Service
+station network. Does that input close the gap?
+
+## The weather input is public
+
+The BC Wildfire Service datamart publishes the station records as yearly CSV files from 1987, with
+the station's own daily fire-weather codes on the daily observation row. The sharing guide is at
+https://www2.gov.bc.ca/assets/gov/public-safety-and-emergency-services/wildfire-status/prepare/bcws_datamart_and_api_v2_1.pdf
+and the data at
+https://www.for.gov.bc.ca/ftp/HPR/external/!publish/BCWS_DATA_MART/.
+
+`scripts/fetch_bcws_stations.py` downloaded 2001 to 2024: 24 years, 4.26 GB, recorded in
+`manifests/bcws-stations-provenance.json`.
+
+## What was built
+
+`scripts/build_station_scenario.py` extracts the daily observation rows for the stations in and
+around the AOI, keeps the stations with at least five years of record, reduces each to two
+scenarios, and interpolates them to the model's 410 weather points with inverse distance weighting:
+
+- **p90_day**: the day whose FWI sits at the 90th percentile of the fire season, with that day's
+  FFMC, BUI, and wind speed;
+- **p90_marginal**: the 90th percentile of FFMC, BUI, and wind speed taken separately.
+
+159 stations lie in the AOI and 122 have at least five years of record.
+
+## The station weather is far more severe than the grid weather
+
+Medians over the stations used:
+
+| Quantity | BCWS stations | ERA5-Land grid |
+| --- | ---: | ---: |
+| 90th-percentile FWI | 24.0 | 14.5 |
+| 90th-percentile wind (km/h) | 13.8 | 12.6 |
+| 90th-percentile BUI | 85.9 | 55.2 |
+
+## Agreement with the published map
+
+| Weather input and scenario | Exact class | Within one class | Mean class difference | Class correlation |
+| --- | ---: | ---: | ---: | ---: |
+| ERA5-Land, p90 day | 16.8% | 39.7% | 2.46 | 0.301 |
+| ERA5-Land, p90 marginal | 26.7% | 48.6% | 2.05 | 0.367 |
+| **BCWS stations, p90 day** | **37.5%** | 58.9% | 1.43 | 0.504 |
+| **BCWS stations, p90 marginal** | 23.2% | **72.3%** | **1.22** | **0.624** |
+
+The comparison uses 4,451,146 cells with both a model value and a published class.
+
+## By fuel type, with the station weather
+
+Median class per published fuel type, model against published:
+
+| Fuel | Cells | Station p90 day | Station p90 marginal | Published |
+| --- | ---: | ---: | ---: | ---: |
+| C-2 | 673,974 | 6 | 7 | 6 |
+| C-7 | 331,079 | 3 | 3 | 3 |
+| M-1 | 304,291 | 4 | 5 | 4 |
+| M-2 | 221,897 | 5 | 6 | 5 |
+| D-1 | 498,402 | 1 | 2 | 1 |
+| O-1a | 752,077 | 2 | 3 | 2 |
+| C-1 | 122,315 | 2 | 4 | 3 |
+| C-3 | 1,412,192 | 3 | 5 | 6 |
+| S-2 | 92,424 | 7 | 8 | 3 |
+
+Seven of the nine fuel types match the published median class exactly or within one class under the
+p90-day scenario. Two do not: C-3, the largest fuel class by area, and S-2.
+
+## The crown base height question is settled
+
+P164.14 named the site-specific crown base height and crown fuel load as a missing input. The public
+fuel-typing report settles it: those values are FBP constants applied categorically to the fuel
+types, "not considered user inputs and not meant to be modified", and the only fuel type with a
+user-specified crown base height is C-6, which the same report says is not used in British Columbia.
+There is no site-specific derivation to implement, which is consistent with the P164.14 sensitivity
+that showed the crown base height barely moves the result.
+
+Source: https://www2.gov.bc.ca/assets/gov/public-safety-and-emergency-services/wildfire-status/prevention/fire-fuel-management/fuels-management/bc_fuel_type_layer_2017.pdf
+
+## Answer to the question
+
+Yes. With the documented inputs — the published fuel types, the published station weather, the
+documented wind assumption, and the FBP System — the WS4 fire-behaviour model reproduces the
+published head fire intensity map closely: 72.3 percent of the compared cells fall within one class,
+the mean class difference is 1.22 classes, and the class correlation is 0.624, against 48.6 percent,
+2.05, and 0.367 with the ERA5-Land substitute.
+
+## What remains
+
+- **C-3 and S-2.** C-3 reaches the published class only under the marginal percentile construction.
+  S-2 is too high under both; the FBP default slash fuel consumption is 9.7 kg/m2 and the published
+  class implies a much smaller load for those polygons.
+- **The elevation adjustment.** The documented process adjusts station values to sea level before
+  interpolating and back to actual elevation afterwards. This implementation interpolates the codes
+  directly, so the effect of that step is untested.
+
+## Next bounded move
+
+Test the documented elevation adjustment on the station interpolation, and look at the S-2 polygons
+in the published layer to see whether their attributes explain the lower published intensity.

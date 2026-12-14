@@ -276,6 +276,8 @@ Working notes for WS4. Notes are living: update them in the same change set as t
   check against the published PSTA head fire intensity classes.
 - `reports/p164-14-psta-process.md` — P164.14 replication of the documented PSTA process, the
   `cffdrs` cross-check, and the fuel-specific residual.
+- `reports/p164-15-station-weather.md` — P164.15 station-interpolated 90th-percentile fire
+  weather and the agreement with the published map under the documented inputs.
 - `reports/p164-9-retention-model.md` — superseded TSA24-only retention model, temporal holdout,
   and null transfer.
 - `reports/p164-manuscript-portfolio.md` — superseded four-draft portfolio and the single-paper

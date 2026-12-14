@@ -4948,6 +4948,7 @@ decisions.
 - [x] P164.12 Effective-resolution table and resolution sensitivity (#1450)
 - [x] P164.13 PSTA external consistency check (#1451)
 - [x] P164.14 Replicate the documented PSTA head fire intensity process (#1454)
+- [x] P164.15 Station-interpolated 90th-percentile fire weather (#1456)
 
 Transfer note (2026-12-13): P164.10 to P164.13 carry four findings across from the Kamloops Fire
 Centre fuel-mapping work, which is a parallel implementation in
