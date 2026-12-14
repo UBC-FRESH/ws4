@@ -160,6 +160,39 @@ def test_flow_delta_tracks_a_random_walk_exactly(tmp_path: Path) -> None:
         schedule = move
 
 
+def test_a_flow_target_that_becomes_active_is_priced_exactly(tmp_path: Path) -> None:
+    """A move that gives a comparison its denominator is priced like the exact objective."""
+    optimizer = _optimizer(tmp_path, years=4)
+    targets = [
+        Target(
+            "feature.Volume",
+            0,
+            period_width=1,
+            flow="ndy",
+            minimum=0.0,
+            min_weight=10_000.0,
+        )
+    ]
+    candidates = optimizer.candidates()
+    schedule: Schedule = {}
+    evaluator = IncrementalObjective(optimizer, targets)
+    evaluator.reset(schedule)
+    rng = random.Random(3)
+    for _ in range(200):
+        move = optimizer.registry.pick(rng).apply(schedule, rng, candidates)
+        if move is None:
+            continue
+        changed = _changed_blocks(schedule, move)
+        expected = optimizer._evaluate(move, targets)
+        assert math.isfinite(expected)
+        assert evaluator.objective + evaluator.delta(changed, move) == pytest.approx(
+            expected, abs=1e-7
+        )
+        evaluator.apply(changed, move)
+        assert evaluator.objective == pytest.approx(expected, abs=1e-7)
+        schedule = move
+
+
 def test_feature_target_uses_the_same_objective_with_narrow_offsets(tmp_path: Path) -> None:
     """A feature target is still exact when only its period-end cell is evaluated."""
     optimizer = _optimizer(tmp_path)
