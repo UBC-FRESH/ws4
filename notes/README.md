@@ -127,6 +127,8 @@ Working notes for WS4. Notes are living: update them in the same change set as t
 - `design/gpu-effect-cache-interactivity.md` — target-independent GPU cache basis, lazy column extension, and live target editing.
 - `design/factorized-account-basis.md` — P88 structural account basis, padded device layouts, one-account lookups, and target switching.
 - `design/research-paper-ideas.md` — benchmark-reproduction and generic-solver paper ideas; planning only.
+- `design/research-benchmark-papers.md` — paper agenda: compiled landscape optimization, GPU hybrid metaheuristics, forestry benchmark reproduction, and a general solver.
+- `design/area-control-harvest-heuristic.md` — normative area-control initial-solution rule.
 - `design/ws4-matrix-builder-and-interop.md` — the ForestModelXML recipe, the matrix builder, and legacy ingestion.
 - `design/ws4-fast-startup.md` — P84 resident Model II startup and state-watch plan.
 - `design/ws4-performance.md` — the post-release performance and scalability plan (profiling, bottlenecks, targets).

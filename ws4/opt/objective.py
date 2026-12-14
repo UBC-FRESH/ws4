@@ -481,8 +481,9 @@ def flow_series(
         """
         # The reference's own report holds a zero where the balance it divides by is empty —
         # measured on the 2026 sample's no-treatment scenario, where every period reports 0.0 —
-        # so a report and a comparison carry a zero. The objective still prices such a period as
-        # infinite (`flow_penalty`), which is its documented behaviour and a separate question.
+        # so a report and a comparison carry a zero. The objective treats that case as a
+        # temporarily inactive flow target (`flow_penalty`), so a report never exposes an
+        # infinity.
         return 0.0 if not math.isfinite(value) else value
 
     ends = flow_period_ends(target, years)
@@ -494,31 +495,13 @@ def flow_series(
     return {**dict(zip(others, values, strict=False)), reference: 0.0}
 
 
-def flow_values(
+def _flow_period_values(
     index: Mapping[tuple[int, str], float],
     target: Target,
     years: int,
     pending: Mapping[tuple[int, str], float] | None = None,
-) -> list[float]:
-    """Return a flow target's percent value for each period it compares.
-
-    A flow target constrains the **shape** of the account's profile over the periods, not its level;
-    the level comes from a separate target on the same account, and the flow target itself is
-    normally a narrow band around zero. The two kinds differ in what they compare, and both give one
-    value per period, so the target's minimum, maximum, weights and shape apply period by period:
-
-    * ``even`` is the **percent difference of each period from a reference period**:
-      ``100 * (x_p - x_ref) / x_ref``. The reference is the **final period of the window** by
-      default, or ``flow_reference`` (the first year of the period to use), and it contributes no
-      value of its own.
-    * ``ndy`` (non-declining yield) is the **percent change between consecutive periods**:
-      ``100 * (x_p - x_{p-1}) / x_{p-1}``. Every period in the window is compared, the first of
-      them with the period immediately before the window when one exists.
-
-    Both divide by a balance that can be zero, in which case every period that depends on it is
-    infinite. A run primes that balance first, for example with a linear volume target above the
-    sustainable level so that every period has wood, and only then switches the flow account on.
-    This is the definitional behaviour, not a defect.
+) -> tuple[list[float], list[int], int]:
+    """Return a flow target's period values, their end years, and the reference index.
 
     Parameters
     ----------
@@ -533,8 +516,9 @@ def flow_values(
 
     Returns
     -------
-    list of float
-        One percent value per compared period; empty when the window holds fewer than two periods.
+    tuple of (list of float, list of int, int)
+        The period values in window order, the year each period ends on, and the index of the
+        even-flow reference period (the last period when there are none).
     """
     width = max(1, target.period_width)
     account = target.account
@@ -568,6 +552,58 @@ def flow_values(
             if pending is not None:
                 total += pending.get(cell, 0.0)
         periods.append(total)
+    reference = len(periods) - 1 if periods else 0
+    if target.flow == "even" and target.flow_reference is not None and periods:
+        reference_end = flow_reference_end(target, years)
+        reference = ends.index(reference_end) if reference_end in ends else 0
+    return periods, ends, reference
+
+
+def flow_values(
+    index: Mapping[tuple[int, str], float],
+    target: Target,
+    years: int,
+    pending: Mapping[tuple[int, str], float] | None = None,
+) -> list[float]:
+    """Return a flow target's percent value for each period it compares.
+
+    A flow target constrains the **shape** of the account's profile over the periods, not its level;
+    the level comes from a separate target on the same account, and the flow target itself is
+    normally a narrow band around zero. The two kinds differ in what they compare, and both give one
+    value per period, so the target's minimum, maximum, weights and shape apply period by period:
+
+    * ``even`` is the **percent difference of each period from a reference period**:
+      ``100 * (x_p - x_ref) / x_ref``. The reference is the **final period of the window** by
+      default, or ``flow_reference`` (the first year of the period to use), and it contributes no
+      value of its own.
+    * ``ndy`` (non-declining yield) is the **percent change between consecutive periods**:
+      ``100 * (x_p - x_{p-1}) / x_{p-1}``. Every period in the window is compared, the first of
+      them with the period immediately before the window when one exists.
+
+    Both divide by a balance that can be zero. A percentage change from zero is undefined, so
+    ``flow_values`` returns infinity for that comparison. :func:`flow_penalty` treats such a
+    target as temporarily inactive instead of letting infinity freeze the search: the term is left
+    inactive (zero penalty) while any denominator is zero, and the normal percent band returns
+    once every denominator is positive. That guard is automatic, so no separate priming run is
+    required. A period with nothing to compare against still reports zero.
+
+    Parameters
+    ----------
+    index : mapping of (int, str) to float
+        The account values by ``(year, account)``.
+    target : Target
+        A target whose ``flow`` is ``"even"`` or ``"ndy"``.
+    years : int
+        The horizon, in years; the window's end when ``flow_end`` is not set.
+    pending : mapping of (int, str) to float, optional
+        A move's change per cell, added to ``index`` without copying it.
+
+    Returns
+    -------
+    list of float
+        One percent value per compared period; empty when the window holds fewer than two periods.
+    """
+    periods, _ends, reference = _flow_period_values(index, target, years, pending)
     if len(periods) < 2:
         return []
     if target.flow == "ndy":
@@ -578,13 +614,9 @@ def flow_values(
                 math.inf if previous <= 0.0 else 100.0 * (periods[position] - previous) / previous
             )
         return values
-    reference = len(periods) - 1
-    if target.flow_reference is not None:
-        reference_end = flow_reference_end(target, years)
-        reference = ends.index(reference_end) if reference_end in ends else 0
     balance = periods[reference]
     if balance <= 0.0:
-        # every non-reference period differs from nothing: the whole band is infinite
+        # every non-reference period differs from nothing: the whole band is undefined
         return [math.inf] * (len(periods) - 1)
     return [
         100.0 * (value - balance) / balance
@@ -607,6 +639,12 @@ def flow_penalty(
     tolerates a one-percent decline and a maximum of ``1`` tolerates a one-percent rise. Either side
     may be left out; with only a minimum, growth is free.
 
+    A positive reference is always priced with the normal percent definition, even when it is
+    much lower than the other periods: that is exactly the shape the even-flow target must make
+    unattractive. The target becomes inactive only when the reference is empty and the
+    percentage is genuinely undefined. A non-declining comparison whose previous period is
+    empty is likewise inactive until that period has a balance.
+
     Parameters
     ----------
     index : mapping of (int, str) to float
@@ -621,9 +659,18 @@ def flow_penalty(
     Returns
     -------
     float
-        The summed per-period penalty.
+        The summed per-period penalty, or zero while the reference balance is empty.
     """
-    return sum(penalty(value, target) for value in flow_values(index, target, years, pending))
+    periods, _ends, _reference = _flow_period_values(index, target, years, pending)
+    if len(periods) < 2:
+        return 0.0
+    values = flow_values(index, target, years, pending)
+    if any(not math.isfinite(value) for value in values):
+        # A zero denominator makes the percentage undefined. Leave the target inactive until
+        # the level targets create a balance; once it is positive, every deviation from it is
+        # priced normally, however far below the other periods it happens to be.
+        return 0.0
+    return sum(penalty(value, target) for value in values)
 
 
 def objective(values: pd.DataFrame, targets: Sequence[Target]) -> float:

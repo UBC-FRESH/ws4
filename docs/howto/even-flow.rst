@@ -12,8 +12,9 @@ Two targets describe the **shape** of a profile rather than its level:
 Neither states a level. The usual arrangement is a **shape band** around zero with a dominant weight,
 plus a set of **level aspirations** that pull the level up. The level targets do not have to be
 reachable. Deliberately setting them above the achievable level is a valid and useful way to ask for
-the highest even-flow harvest the estate can sustain. This guide shows both, and the priming step that
-makes the terms finite.
+the highest even-flow harvest the estate can sustain. This guide shows both. WS4 leaves a flow term
+inactive while a balance it divides by is empty; the manual two-stage workflow below is an optional
+warm start, not a required ritual.
 
 Maximum even-flow harvest
 -------------------------
@@ -94,9 +95,11 @@ Prerequisites
 Procedure
 ---------
 
-**1. Prime the balance.** A flow term divides by a balance: for ``even`` the reference period, for
-``ndy`` the period before. While that balance is zero the term is **infinite**, which is
-definitional, not a bug. Run first with only a linear level target, so every period carries wood:
+**1. Prime the balance (optional warm start).** A flow term divides by a balance: for ``even`` the
+reference period, for ``ndy`` the period before. A zero balance is undefined, so WS4 leaves the
+flow term inactive (zero penalty) until a balance exists. The manual version below is still useful
+when you want a reproducible warm start or a separate primitive schedule. Run with only a linear
+level target, so every period carries wood:
 
 .. code-block:: yaml
 
@@ -211,9 +214,10 @@ within a few thousand iterations while the *level* keeps climbing:
 Troubleshooting
 ---------------
 
-* **The flow penalty is ``inf``** — a balance is zero. Prime first (step 1); if it stays infinite,
-  the reference period has no wood at all, which usually means the floor is too high or the wrong
-  account is named.
+* **The report says ``unprimed``** — the balance has no positive period to prime toward, so the
+  flow term is inactive; add or raise the level aspiration. An ``inf`` in a hand-written objective
+  means the target is being priced outside WS4's guard; use :func:`ws4.opt.objective.flow_penalty`
+  rather than calling ``flow_values`` directly.
 * **The profile is flat but very low** — the band worked and the level did not. The band constrains
   shape only; add the level aspiration, or raise it.
 * **The profile is ragged and the flow term is ignored** — its weight is small next to the level's,

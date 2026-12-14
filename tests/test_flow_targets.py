@@ -31,6 +31,39 @@ def test_even_flow_values_are_infinite_while_the_reference_is_empty() -> None:
     assert flow_values(index, target, 2) == [math.inf]
 
 
+def test_a_flow_target_is_temporarily_inactive_while_its_balance_is_empty() -> None:
+    """An empty denominator leaves the term inactive, then the normal band takes over."""
+    empty = {(0, "a"): 0.0, (1, "a"): 0.0}
+    target = Target(
+        "a",
+        0,
+        period_width=1,
+        flow="even",
+        minimum=-1.0,
+        maximum=1.0,
+        min_weight=10_000.0,
+        max_weight=10_000.0,
+    )
+    assert flow_penalty(empty, target, 2) == 0.0
+    primed = {(0, "a"): 100.0, (1, "a"): 100.0}
+    assert flow_penalty(primed, target, 2) == 0.0
+    # a zero reference is undefined, so the term is inactive rather than infinite
+    assert flow_penalty({(0, "a"): 100.0, (1, "a"): 0.0}, target, 2) == 0.0
+    # a positive reference that is far below the other periods is still priced normally:
+    # 100 vs 20 is +400%, so the deviation must not be hidden by a priming bridge
+    assert flow_penalty({(0, "a"): 100.0, (1, "a"): 20.0}, target, 2) > 0.0
+    # once the reference is within the normal band, the ordinary percent pricing is back
+    assert flow_penalty({(0, "a"): 100.0, (1, "a"): 103.0}, target, 2) > 0.0
+
+
+def test_ndy_is_temporarily_inactive_while_a_previous_balance_is_empty() -> None:
+    """The same finite guard applies to a non-declining comparison from zero."""
+    index = {(0, "a"): 0.0, (1, "a"): 10.0, (2, "a"): 10.0}
+    target = Target("a", 0, period_width=1, flow="ndy", minimum=0.0, min_weight=1.0)
+    assert flow_values(index, target, 3) == [math.inf, 0.0]
+    assert flow_penalty(index, target, 3) == 0.0
+
+
 def test_a_flow_band_prices_only_what_falls_outside_it() -> None:
     """The band applies per period, so one percent either way is free and the rest is charged."""
     index = {(0, "a"): 98.0, (1, "a"): 100.5, (2, "a"): 103.0, (3, "a"): 100.0}
