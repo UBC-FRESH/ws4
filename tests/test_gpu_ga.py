@@ -129,7 +129,8 @@ def test_even_flow_genomes_match_the_exact_objective(tmp_path: Path) -> None:
         random_fraction=1.0,
     )
     scores = population.evaluate()
-    assert any(math.isinf(float(score)) for score in scores)
+    # An empty reference balance leaves the flow term inactive, so no genome is infinite.
+    assert not any(math.isinf(float(score)) for score in scores)
     for index in range(population.population):
         _assert_close(
             float(scores[index]), _exact(evaluator, population.schedule(population.genomes[index]))
