@@ -564,6 +564,12 @@ deliverable. Each item names its task issue.
   the model systematically below the published level. Evidence:
   `notes/reports/p164-13-psta-consistency.md`. Target: P164.13 (#1451), closed.
 
+- **KFC external test of the fire-behaviour layer.** `deferred`. Run the documented-process head
+  fire intensity comparison in the Kamloops Fire Centre, where the LiDAR-improved fuel typing lands
+  in Phase 3 of that project, and test whether the public-data ceiling (73.9 percent of cells
+  within one class) is area-specific. Target: a follow-up study, not this paper. Evidence:
+  `notes/reports/p164-public-data-ceiling.md`.
+
 ## Phase 164 checkpoint (2026-12-14)
 
 - **Public-data ceiling.** `done`. With the published fuel types, the public station records, the
