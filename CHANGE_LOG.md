@@ -6196,3 +6196,17 @@ tests: 129 passed. Dashboard: `OVERALL: GREEN`.
   manuscript quotes no third-party text; the publisher's limitation and the papers' findings are
   paraphrased. Evidence: manuscript `042a0c9`, submission check passing;
   `notes/reviews/fire-behaviour-literature-review.md`.
+
+- P164: corrected two things in the Phase 164 record. First, commit `8f912a84` used `git add -A` and
+  swept in 22 untracked files that were not part of this work — a hostile peer review note and 21
+  `work/fire_regime/` scripts, logs, and result files. The review note itself records that those
+  scripts were untracked and not part of the committed model. `5663cd20` returns all 22 to untracked
+  status; nothing was deleted from disk and no content was edited. Five of the files carry
+  machine-specific absolute paths, which the sanitised-output rule forbids in tracked files:
+  untracking removes them from the branch tip, but their content remains in the history of
+  `8f912a84`, and rewriting that history needs maintainer approval. A later `git add -A` would
+  re-add them. Second, the checkpoint numbers in `ROADMAP.md` and `notes/backlog.md` still quoted the
+  pre-slope construction (73.9 percent, 1.18 classes, 0.627); both now carry the archive artifact
+  values (76.4 percent, 1.15 classes, 0.626), and the bodies of #1469 and #1470 were corrected to
+  match. The historical rows in the constructions tables keep the old values, because they record
+  what those constructions produced. Validator: 0 errors, 0 warnings.

@@ -4959,9 +4959,10 @@ With the published fuel types, the public station records, the documented proces
 behaviour layer that matches the reference Canadian implementation exactly, the model reproduces
 the published head fire intensity map's pattern and not its values: 76.4 percent of the comparable
 cells fall within one published class, the mean class difference is 1.15 classes, and the class
-correlation is 0.626, with slope ignored as the publisher's limitation list states. The two residuals, C-3 one class low and S-2 three classes high, are not
-reachable with public data. The evidence is `notes/reports/p164-public-data-ceiling.md`. P164.16 and
-P164.17 are the two decisions that follow, and both are maintainer decisions.
+correlation is 0.626, with slope ignored as the publisher's limitation list states. The two
+residuals, C-3 one class low and S-2 three classes high, are not reachable with public data. The
+evidence is `notes/reports/p164-public-data-ceiling.md`. P164.16 and P164.17 are the two decisions
+that follow, and both are maintainer decisions.
 
 Roadmap review (2026-12-14): every fire phase was reviewed against this phase's migration. Phases
 166 to 178 run on the CFSDS event fixtures (FireSTARR fuel, Open-Meteo hourly reanalysis, fixture
