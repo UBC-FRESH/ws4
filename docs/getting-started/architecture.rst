@@ -104,9 +104,10 @@ These all follow from the design, and each has a fix:
 * **An indifferent search.** The objective prices only what the targets read, so an unconstrained
   year costs nothing and the search will choose it arbitrarily. Say what you care about — a later
   year's floor, a flow target, or a patch target. See :doc:`first-model`.
-* **A flow term that is infinite until primed.** Even-flow and non-declining targets divide by a
-  balance. While a balance is zero the term is infinite, which is definitional rather than a bug: run
-  once with a linear volume floor so every period carries wood, then switch the flow target on. See
+* **A flow term whose balance is zero.** Even-flow and non-declining targets divide by a balance.
+  A zero balance is undefined, so WS4 leaves the flow term inactive (zero penalty) while a
+  denominator is zero; the normal percent band returns once every denominator is positive. You do
+  not need a separate priming run, although one is still available as a manual warm start. See
   :doc:`../howto/even-flow`.
 * **Patch targets are not additive.** A patch spans blocks, so a move is priced through the patch
   model and patch statistics are kept only at the years a target reads. That is why a patch run

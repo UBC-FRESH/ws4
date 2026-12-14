@@ -24,8 +24,7 @@ guides marked both show each path where they differ.
      - State what you want: accounts, levels, weights, shapes, periods, and how to balance them.
    * - :doc:`even-flow`
      - both
-     - Hold a harvest profile flat, or stop a closing inventory declining, including the priming
-       step that makes the term finite.
+     - Hold a harvest profile flat, or stop a closing inventory declining; priming is automatic.
    * - :doc:`patch-targets`
      - both
      - Require that harvesting lands as openings of a size you choose, using block topology.

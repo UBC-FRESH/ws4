@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,6 +19,7 @@ import pandas as pd
 from .opt.objective import (
     Target,
     flow_series,
+    flow_values,
     normalization_scale,
     penalty,
     period_value,
@@ -216,6 +218,9 @@ def target_status(values: pd.DataFrame, targets: list[Target]) -> pd.DataFrame:
             # one row per period, exactly as the reference reports it, with a zero for the period an
             # even-flow comparison is made against. Reporting the single value a level target would
             # have made a flow target look met while the search paid for it.
+            # The search temporarily deactivates a flow target while a denominator is zero; say so
+            # in the report rather than claiming the undefined row is met.
+            primed = all(math.isfinite(value) for value in flow_values(index, target, horizon))
             for end_offset, value in sorted(flow_series(index, target, horizon).items()):
                 width = max(1, target.period_width)
                 rows.append(
@@ -235,7 +240,7 @@ def target_status(values: pd.DataFrame, targets: list[Target]) -> pd.DataFrame:
                         "normalization": target.normalization,
                         "priority": target.priority,
                         "kind": target_kind(target),
-                        "status": _status(value, target),
+                        "status": _status(value, target) if primed else "unprimed",
                     }
                 )
             continue

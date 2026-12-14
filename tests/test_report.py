@@ -68,6 +68,15 @@ def test_target_status() -> None:
     assert list(account_b["status"]) == ["above"]
 
 
+def test_a_flow_target_is_reported_as_unprimed_while_its_balance_is_empty() -> None:
+    """The report says unprimed instead of met when the comparison has no denominator."""
+    empty = pd.DataFrame({"offset": [0, 1], "account": ["a", "a"], "value": [0.0, 0.0]})
+    target = Target("a", period=1, period_width=1, flow="even", minimum=-1.0, maximum=1.0)
+    assert set(target_status(empty, [target])["status"]) == {"unprimed"}
+    primed = pd.DataFrame({"offset": [0, 1], "account": ["a", "a"], "value": [100.0, 100.0]})
+    assert set(target_status(primed, [target])["status"]) == {"met"}
+
+
 def test_write_report(tmp_path: Path) -> None:
     """The report writer emits the two CSV files."""
     write_report(_values(), [Target("a", period=1, minimum=5.0)], tmp_path)

@@ -14,11 +14,13 @@ Because nothing in the objective charged for doing nothing. An unconstrained yea
 search leaves it alone. Add a floor on the years you care about, or a shape target
 (:doc:`even-flow`). See :doc:`../getting-started/first-model`.
 
-**Why does the flow term print ``inf``?**
+**Why does the flow term report ``unprimed`` or look inactive?**
 
 A flow target divides by a balance — the reference period for ``even``, the period before for
-``ndy``. While that balance is zero the term is infinite, by definition. Run once with a linear
-volume floor so every period carries wood, then switch the flow target on. See :doc:`even-flow`.
+``ndy``. A zero balance is undefined. WS4 leaves the flow term inactive (zero penalty) while a
+denominator is zero, then prices the normal band once every denominator is positive; you do not need a
+separate priming run. If it stays inactive, add or raise the level floor so a positive profile
+exists. See :doc:`even-flow`.
 
 **How do I make the search hold harvest flat?**
 

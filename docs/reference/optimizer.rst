@@ -249,11 +249,12 @@ adjacent tiers are separated by ``PRIORITY_SCALE`` (``1e9``), a lower-tier level
 influence unless the higher-tier flow penalty is effectively tied. Use a tier gap when that hard
 ordering is intended; use weights when the goal is “dominant but still balanced.”
 
-Because both flow kinds divide by a balance, the term is **infinite while that balance is zero** — for
-``even`` the reference period, for ``ndy`` every period a comparison starts from. That is definitional,
-which is why a flow account is switched on only *after* the reference period is primed: run first with
-a linear volume minimum above the sustainable level so that every period carries wood, then add the
-flow target. `run_watch` takes an ``initial`` schedule for exactly that: continue from the primed run.
+Because both flow kinds divide by a balance, a zero balance is undefined. WS4 does not let that
+become an infinite objective: it leaves the flow term **inactive (zero penalty)** while any
+denominator is zero, and prices the normal percent band again as soon as every denominator is
+positive, however far below the other periods the reference happens to be. A manual primed run is
+therefore optional; when you do want one, `run_watch` takes an ``initial`` schedule and can continue
+from it. See :doc:`../howto/even-flow`.
 
 The weights file is accepted by the command line and the configuration. The spatial constraints add a
 weighted penalty to the objective (see :doc:`spatial`): a maximum opening size, a green-up interval,
