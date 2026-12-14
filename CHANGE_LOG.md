@@ -6084,3 +6084,12 @@ tests: 129 passed. Dashboard: `OVERALL: GREEN`.
   class. The published S-2 polygons carry no modifier or process code that explains their published
   class; the dataset record states the raster was built on the early-2021 fuel inventory. Evidence:
   `notes/reports/p164-15-station-weather.md`; archive `3e7ef64`.
+
+- P164.15: tested whether the S-2 residual is a fuel-type change by recomputing the 92,424 S-2 cells
+  under every fuel type the published layer carries. No type reproduces the published distribution:
+  the closest is C-3, which matches the median but still differs by 2.07 classes on average and
+  puts only a third of the cells within one class. The published median class of those cells is 5
+  once the 5.9 percent the map calls non-fuel are excluded, so the residual is three classes rather
+  than five. The comparison is at the ceiling of the documented process: 24.1 percent same class,
+  73.3 percent within one, 89.7 percent within two, 96.1 percent within three, mean class difference
+  1.20, correlation 0.629. Evidence: `notes/reports/p164-15-station-weather.md`; archive `3998286`.

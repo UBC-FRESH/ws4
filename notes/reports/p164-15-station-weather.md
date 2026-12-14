@@ -150,15 +150,38 @@ more classes away, and they make C-3 worse: its median class falls from 5 to 3 a
 90th-percentile observed wind (median 15.0 km/h). The observed-wind variant remains the best
 overall.
 
-## The S-2 residual has no published explanation
+## The S-2 residual cannot be explained from public data
 
 The S-2 polygons are published as `B71_S-2` with `FT_PROMETHEUS` `S-2`, no modifier, process codes
-2003 and 2005, and no confidence flag. Under the station weather the published class 3 implies a
-slash fuel consumption of roughly 1 to 3 kg/m2, against the FBP default of about 12 kg/m2 at the
-station 90th-percentile BUI of 85.9. Nothing in the published attributes explains the difference.
-The dataset record states that the published raster was built "based on the fuels identified in
-provincial inventory in early 2021", so the most likely explanation is that the public fuel layer
-has been updated since the raster was built.
+2003 and 2005, and no confidence flag. Excluding the 5.9 percent of those cells the published map
+calls non-fuel, their published median class is 5, and the model puts them in class 8.
+
+The dataset record says the raster was built "based on the fuels identified in provincial inventory
+in early 2021", so the stands may have been typed differently when the raster was made. That
+hypothesis was tested by recomputing the same 92,424 cells under every fuel type the published layer
+carries (`scripts/test_s2_fuel_hypothesis.py`, `aoi/v2/control/s2-fuel-hypothesis.json`):
+
+| Fuel type tried | Median model class | Published median class | Exact agreement | Within one class | Mean class difference |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| C-3 | 5 | 5 | 5.5% | 33.9% | 2.07 |
+| C-1 | 3 | 5 | 22.2% | 42.6% | 2.08 |
+| C-7 | 4 | 5 | 6.2% | 37.4% | 2.12 |
+| O-1a | 3 | 5 | 24.0% | 45.5% | 2.22 |
+| D-1 | 2 | 5 | 29.5% | 48.9% | 2.61 |
+| S-2 (as published) | 8 | 5 | 1.5% | 40.1% | 3.39 |
+
+No published fuel type reproduces the published class distribution of those cells. The closest is
+C-3, which matches the median but still differs by 2.07 classes on average and puts only a third of
+the cells within one class. **The S-2 residual is therefore not explainable from the public data**,
+and a fuel-type change alone would not explain it either.
+
+## The ceiling of the documented process
+
+With the documented inputs, the green-up switch, and the station weather, the comparison is at its
+ceiling: 24.1 percent of the compared cells in the same published class, 73.3 percent within one
+class, 89.7 percent within two, 96.1 percent within three, a mean class difference of 1.20 classes,
+and a class correlation of 0.629. The remaining differences are in C-3, one class low, and in S-2,
+three classes high, and neither is reachable with the public inputs.
 
 ## What remains
 
