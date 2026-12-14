@@ -287,25 +287,27 @@ class IncrementalObjective:
             return 0.0
         current = self._flow_totals[index]
         after = {position: current[position] + change for position, change in touched.items()}
-        before_current = self._flow_penalty_values(index, self._flow_values(index, current))
-        if not math.isfinite(before_current):
-            after_values = list(current)
-            for position, value in after.items():
-                after_values[position] = value
-            after_current = self._flow_penalty_values(index, self._flow_values(index, after_values))
-            return self._penalty_difference(before_current, after_current)
+        after_values = list(current)
+        for position, value in after.items():
+            after_values[position] = value
+        before_values = self._flow_values(index, current)
+        changed_values = self._flow_values(index, after_values)
+        before_current = self._flow_penalty_values(index, before_values)
+        if any(not math.isfinite(value) for value in before_values) or any(
+            not math.isfinite(value) for value in changed_values
+        ):
+            # A zero denominator leaves the target inactive on one side of the move, so the
+            # per-period shortcut cannot price the transition; the guarded totals can.
+            return self._penalty_difference(
+                before_current, self._flow_penalty_values(index, changed_values)
+            )
         if target.flow == "even":
             reference = self._flow_reference_index[index]
             assert reference is not None
             if reference in touched:
-                changed_values = list(current)
-                for position, value in after.items():
-                    changed_values[position] = value
-                before = self._flow_penalty_values(index, self._flow_values(index, current))
-                after_penalty = self._flow_penalty_values(
-                    index, self._flow_values(index, changed_values)
+                return self._penalty_difference(
+                    before_current, self._flow_penalty_values(index, changed_values)
                 )
-                return self._penalty_difference(before, after_penalty)
             before = 0.0
             after_penalty = 0.0
             balance = current[reference]
