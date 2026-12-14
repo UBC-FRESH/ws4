@@ -6093,3 +6093,13 @@ tests: 129 passed. Dashboard: `OVERALL: GREEN`.
   than five. The comparison is at the ceiling of the documented process: 24.1 percent same class,
   73.3 percent within one, 89.7 percent within two, 96.1 percent within three, mean class difference
   1.20, correlation 0.629. Evidence: `notes/reports/p164-15-station-weather.md`; archive `3998286`.
+
+- P164.11 and P164.15: the manuscript now reports the migrated archive. Every value in the results
+  comes from the ERA5-Land artifacts: the potential sample, the leave-one-unit-out fits and their
+  bootstrap intervals, the decomposition, the start-day control on both weather products, the
+  replay and its paired fit, the containment covariates, and the comparison with the published
+  head fire intensity map. The weather section, abstract, discussion, conclusion, highlights, cover
+  letter, and data availability were rewritten; the period-matched control was removed because the
+  weather record now spans the fire record. The submission check passes: abstract 180 words,
+  highlights 5, Introduction to Discussion 4,614 words, all three PDFs present. Manuscript
+  `e6a33a7`.
