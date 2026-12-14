@@ -237,6 +237,26 @@ surface rate of spread.
 **The C-3 residual is therefore not reachable from the public inputs**, and it joins the S-2
 residual in that category.
 
+## The publisher's own inputs are not public
+
+The two inputs that would change the answer were searched for and are not published:
+
+- **The 90th-percentile fire-weather interpolation.** The BC Data Catalogue returns only the head
+  fire intensity layer itself for "90th percentile fire weather" and "PSTA fire weather", and the
+  BC Geographic Warehouse carries no PSTA weather layer. The layer's own fields are
+  `PROT_PHHI_SYSID`, `HFI_CLASS`, `HFI_CLASS_RANGE`, and the geometry measures; it carries no
+  weather attribute.
+- **The canopy parameters.** No canopy base height or crown fuel load dataset exists in the
+  catalogue, and the public fuel-type layer carries no such attribute. The published fuel-typing
+  report states that those values are FBP constants rather than stand attributes.
+
+The appendix says the detailed method is in a draft 2017 summary report "on file at BC Wildfire
+Service HQ", which is not public.
+
+Every public route to closing the C-3 and S-2 residuals has now been tested and refuted, and the
+publisher's own weather interpolation and canopy parameters are not obtainable. The comparison is
+at the ceiling of what the public record supports.
+
 ## The ceiling of the documented process
 
 With the documented inputs, the green-up switch, and the station weather, the comparison is at its

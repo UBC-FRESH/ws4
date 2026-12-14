@@ -6124,3 +6124,11 @@ tests: 129 passed. Dashboard: `OVERALL: GREEN`.
   because neither the WS4 layer nor the reference implementation applies a crown rate of spread
   outside C-6. The C-3 residual joins the S-2 residual as not reachable from the public inputs.
   Evidence: `notes/reports/p164-15-station-weather.md`; archive `b0f015c`.
+
+- P164.15: searched for the publisher's own inputs. The BC Data Catalogue returns only the head
+  fire intensity layer itself for a 90th-percentile fire-weather search, the BC Geographic Warehouse
+  carries no PSTA weather layer, the layer carries no weather attribute, and no canopy base height
+  or crown fuel load dataset exists. The appendix's detailed method is in a draft 2017 report held
+  at BC Wildfire Service headquarters. Every public route to closing the C-3 and S-2 residuals has
+  now been tested and refuted, so the comparison is at the ceiling of what the public record
+  supports. Evidence: `notes/reports/p164-15-station-weather.md`.
