@@ -6044,3 +6044,12 @@ tests: 129 passed. Dashboard: `OVERALL: GREEN`.
   `notes/reports/p164-15-station-weather.md`. Dashboard: **RED** on tests coverage 89.32%
   (pre-existing; coverage measures `scripts/` only); lint, format, types, validator, docs, and
   docstrings pass.
+
+- P164.11: completed the start-day comparison on the ERA5-Land record. Both potential samples were
+  rebuilt with the same design and seed. The conclusion does not change and becomes more extreme:
+  danger weighting over-produces the record by 33 to 316 times against 4 to 15 on the POWER grid,
+  and observed ignition dates still under-produce it, with the median at the raster floor in three
+  of the five units. The task is closed. Evidence:
+  `notes/reports/p164-11-era5-land-weather.md`; archive `a1845d5`. Dashboard: **RED** on tests
+  coverage 89.32% (pre-existing; coverage measures `scripts/` only); lint, format, types, validator,
+  docs, and docstrings pass.

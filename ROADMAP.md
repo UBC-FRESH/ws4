@@ -4944,7 +4944,7 @@ decisions.
 - [x] P164.8 Regime-scale fire calibration protocol and harness (#1421)
 - [ ] P164.9 Multi-year weather calibration (#1436)
 - [x] P164.10 CanFG gap-fill and fuel-type inventory audit (#1448)
-- [ ] P164.11 ERA5-Land daily weather and full-season spin-up (#1449)
+- [x] P164.11 ERA5-Land daily weather and full-season spin-up (#1449)
 - [x] P164.12 Effective-resolution table and resolution sensitivity (#1450)
 - [x] P164.13 PSTA external consistency check (#1451)
 - [x] P164.14 Replicate the documented PSTA head fire intensity process (#1454)

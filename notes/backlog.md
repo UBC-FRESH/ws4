@@ -537,13 +537,14 @@ deliverable. Each item names its task issue.
   where it names a burnable type, audit the fuel-type inventory, and rerun the replay on the
   gap-filled mask. Evidence: `notes/reports/p164-9-aoi-artifact-control.md`. Target: P164.10
   (#1448).
-- **Weather over the historical period.** `partial`. The ERA5-Land record now covers 1950-2024 at
-  the model's 410 weather points with a full-season spin-up for every year, and the replay was
-  rerun on it. The start-day comparison has not been rerun on the new record, which is the
-  remaining subtask of the task. The work also exposed a defect in the archive's weather grid: its
-  bias correction maps the POWER 13:00 series onto an Open-Meteo daily-mean reference, so the
-  corrected grid carries a daily-mean climate rather than a noon observation. Evidence:
-  `notes/reports/p164-11-era5-land-weather.md`. Target: P164.11 (#1449), open.
+- **Weather over the historical period.** `done`. The ERA5-Land record covers 1950-2024 at the
+  model's 410 weather points with a full-season spin-up for every year; the replay and both
+  potential samples were rerun on it. The start-day conclusion is unchanged and more extreme:
+  danger weighting over-produces by 33 to 316 times and ignition dates still under-produce. The
+  work also exposed a defect in the archive's weather grid: its bias correction maps the POWER
+  13:00 series onto an Open-Meteo daily-mean reference, so the corrected grid carries a daily-mean
+  climate rather than a noon observation. Evidence: `notes/reports/p164-11-era5-land-weather.md`.
+  Target: P164.11 (#1449), closed.
 - **Rebuild the weather grid on a noon basis.** `open`. Every replay and potential sample in the
   archive depends on the corrected POWER grid. The ERA5-Land record is the candidate replacement,
   and the decision is the maintainer's. Target: maintainer decision.

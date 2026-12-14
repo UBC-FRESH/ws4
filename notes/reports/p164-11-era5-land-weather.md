@@ -2,7 +2,7 @@
 
 Phase identifier: P164
 Task: P164.11
-Status: active
+Status: complete
 Parent issue: #977
 Task issue: #1449
 Date: 2026-12-13
@@ -120,12 +120,31 @@ area to match the record, which is not a credible suppression process.
 - Rebuilding the archive's weather grid on a noon basis would change every replay and potential
   sample in the archive. That is a maintainer decision and was not done here.
 
+## Start-day comparison on the ERA5-Land record
+
+Both potential samples were rebuilt on the ERA5-Land weather with the same design as the POWER
+samples: 3,000 ignitions per unit, the same seed, and the same two start-day rules
+(`aoi/v2/potential/era5-danger.json`, `aoi/v2/potential/era5-ignition.json`,
+`aoi/v2/control/start-day-era5.json`). The danger-weighted sample restricts start days to those
+whose thirty-day growth window has defined codes, because the ERA5-Land codes are undefined outside
+the spin-up season.
+
+| Sample | Median potential (ha) | p90 (ha) | At the floor | Start FWI median | Potential over observed median, by unit |
+| --- | ---: | ---: | ---: | ---: | --- |
+| POWER, danger-weighted | 812.5 | 18,976.3 | 13.2% | 10.85 | 3.6 to 14.7 |
+| POWER, ignition dates | 6.2 | 925.0 | 71.1% | 0.55 | 0.04 to 0.10 |
+| ERA5-Land, danger-weighted | 10,931.2 | 175,876.3 | 3.2% | 19.20 | 32.6 to 315.9 |
+| ERA5-Land, ignition dates | 6.2 | 21,445.0 | 55.7% | 1.79 | 0.04 to 0.26 |
+
+The start-day conclusion does not change, and it becomes more extreme. Danger weighting
+over-produces the record by 33 to 316 times instead of 4 to 15, and observed ignition dates still
+under-produce it, with the median at the raster floor in three of the five units. The synthetic
+sample route fails under both start-day rules on the noon-observation weather as well.
+
 ## Not done
 
-- The start-day comparison was not rerun on the ERA5-Land record. The scenario axis is defined and
-  both ends are reported for both products, but the danger-weighted and ignition-date potential
-  samples were not rebuilt on the new weather. That is the remaining subtask of issue #1449 and the
-  reason the task is still open.
+- The retention stage was not refitted on the ERA5-Land samples; the growth-stage ratios above are
+  the median potential size over the median observed size of the same unit.
 
 ## Next bounded move
 
