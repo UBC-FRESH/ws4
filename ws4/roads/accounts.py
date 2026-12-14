@@ -26,7 +26,14 @@ from typing import Literal
 import pandas as pd
 import yaml
 
-from .network import Route, RouteNetwork, existing_segments, load_route_eligibility
+from .network import (
+    Route,
+    RouteNetwork,
+    _as_float,
+    _as_int,
+    existing_segments,
+    load_route_eligibility,
+)
 
 # The report column order of the established Route Cost Report.
 _ROUTE_COST_COLUMNS: tuple[str, ...] = (
@@ -65,6 +72,68 @@ _ROUTE_COST_LABELS: dict[str, str] = {
 }
 
 
+RouteCostRates = tuple[float, float, float]
+
+
+def load_route_cost_allocation(path: Path) -> dict[tuple[int, str], RouteCostRates]:
+    """Load route-specific build, maintain, and haul costs per block and destination.
+
+    The table is the bridge between a route-cost model that allocates shared road
+    costs across the blocks using a segment and WS4's route accounts.  Its columns
+    are ``block_id``, ``destination``, ``build_cost_cad``, ``maintain_cost_cad``,
+    and ``haul_cost_per_m3``.  The build and maintain totals are fixed block costs;
+    the haul rate is per m3.  The legacy per-m3 ``build_cost_per_m3`` and
+    ``maintain_cost_per_m3`` columns are also accepted when ``volume_m3`` is
+    present, and are converted to totals.
+
+    Parameters
+    ----------
+    path : Path
+        The allocation CSV.
+
+    Returns
+    -------
+    dict of (int, str) to tuple of float
+        ``(block_id, destination) -> (build_cost, maintain_cost, haul_rate)``.
+
+    Raises
+    ------
+    ValueError
+        When the required columns are missing.
+    """
+    frame = pd.read_csv(path)
+    required = {"block_id", "destination", "haul_cost_per_m3"}
+    missing = required - set(frame.columns)
+    if missing:
+        raise ValueError(f"{path}: route cost allocation needs {', '.join(sorted(missing))}")
+    has_totals = {"build_cost_cad", "maintain_cost_cad"} <= set(frame.columns)
+    has_rates = {
+        "build_cost_per_m3",
+        "maintain_cost_per_m3",
+        "volume_m3",
+    } <= set(frame.columns)
+    if not has_totals and not has_rates:
+        raise ValueError(
+            f"{path}: route cost allocation needs build_cost_cad and "
+            "maintain_cost_cad, or the per-m3 rates and volume_m3"
+        )
+    rates: dict[tuple[int, str], RouteCostRates] = {}
+    for row in frame.itertuples(index=False):
+        if has_totals:
+            build = _as_float(row.build_cost_cad)
+            maintain = _as_float(row.maintain_cost_cad)
+        else:
+            volume = _as_float(row.volume_m3)
+            build = _as_float(row.build_cost_per_m3) * volume
+            maintain = _as_float(row.maintain_cost_per_m3) * volume
+        rates[(_as_int(row.block_id), str(row.destination))] = (
+            build,
+            maintain,
+            _as_float(row.haul_cost_per_m3),
+        )
+    return rates
+
+
 @dataclass
 class RouteModel:
     """The route model: which destinations a product may reach, and the costs.
@@ -86,6 +155,10 @@ class RouteModel:
         The volumes destinations must receive each year. A run fills them before it routes,
         from the blocks nearest each destination, and leaves every other block to the cost
         rule, which is how the reference's mill products are split.
+    cost_allocation : mapping of (int, str) to RouteCostRates, optional
+        The fixed build and maintain cost and the per-cubic-metre haul rate for each block
+        and destination, from a route cost allocation table. When present, the
+        ``allocated_build``, ``allocated_maintain`` and ``allocated_haul`` accounts read it.
     """
 
     network: RouteNetwork
@@ -94,7 +167,13 @@ class RouteModel:
     delivery: Sequence[DeliveryTarget] = ()
     # what a run has decided for the year it is simulating, by (block, product); a delivery target
     # fills its volume this way, and everything else is left to the cost rule
+    cost_allocation: Mapping[tuple[int, str], RouteCostRates] = field(default_factory=dict)
     _overrides: dict[tuple[int, str], str] = field(default_factory=dict, compare=False, repr=False)
+
+    def __post_init__(self) -> None:
+        """Carry the allocation on the network so a ledger built from it sees the table."""
+        if self.cost_allocation:
+            self.network.cost_allocation = dict(self.cost_allocation)
 
     def surplus_account(self, product: str) -> str:
         """Return the account that records a product's surplus.
@@ -253,8 +332,10 @@ class RouteAccount:
     ----------
     destination : str
         The destination the account tracks.
-    kind : {"haul", "build", "maintain", "volume"}
-        The route value to sum: a cost, or the product volume.
+    kind : str
+        The route value to sum: ``"haul"``, ``"build"`` or ``"maintain"`` for a segment
+        cost, ``"allocated_haul"``, ``"allocated_build"`` or ``"allocated_maintain"`` for an
+        allocated block cost, or ``"volume"`` for the product volume.
     account : str
         The name to add the value into.
     factor : float
@@ -492,8 +573,10 @@ def load_route_config(path: Path) -> RouteConfig:
     table (named in the config, or ``vertices.csv`` beside the config or the segments table)
     supplies the coordinates for the used-road geometry. ``initial_roads``
     is ``all`` (the default, the whole planned network) or ``existing`` (the zero-build-cost
-    roads open at period 1, the rest opened on demand). Relative paths
-    resolve against the configuration file's directory.
+    roads open at period 1, the rest opened on demand). An optional
+    ``cost_allocation`` table gives route-specific build, maintain, and haul
+    rates per block and destination. Relative paths resolve against the
+    configuration file's directory.
 
     **Parity is the default and a divergence has to be named.** Everything WS4 computes the way the
     reference does needs no configuration; what WS4 computes *differently* is asked for under
@@ -547,10 +630,16 @@ def load_route_config(path: Path) -> RouteConfig:
     eligibility = (
         load_route_eligibility(resolve(route["eligibility"])) if route.get("eligibility") else {}
     )
+    cost_allocation = (
+        load_route_cost_allocation(resolve(route["cost_allocation"]))
+        if route.get("cost_allocation")
+        else {}
+    )
     model = RouteModel(
         network=network,
         eligibility=eligibility,
         unutilized=_surplus_accounts(route.get("unutilized", "")),
+        cost_allocation=cost_allocation,
     )
     route_accounts = tuple(
         RouteAccount(
@@ -751,6 +840,11 @@ class RouteCostLedger:
     maintenance : MaintenanceCharge or None, optional
         How a used road's maintenance is charged. The default is the reference's own reading;
         a divergence from it has to be asked for by name.
+    cost_allocation : mapping, optional
+        Route-specific build and maintain totals and haul rates per
+        ``(block_id, destination)``.  When given, the ledger can resolve the
+        ``allocated_build``, ``allocated_maintain``, and ``allocated_haul``
+        account kinds and writes ``route_allocation_values.csv``.
     """
 
     def __init__(
@@ -759,11 +853,19 @@ class RouteCostLedger:
         period_width: int = 1,
         collect: bool = True,
         maintenance: MaintenanceCharge | None = None,
+        cost_allocation: Mapping[tuple[int, str], RouteCostRates] | None = None,
     ) -> None:
         self.network = network
         self.period_width = period_width
         self.collect = collect
         self.maintenance = maintenance if maintenance is not None else MaintenanceCharge()
+        self.cost_allocation = dict(
+            cost_allocation
+            if cost_allocation is not None
+            else getattr(network, "cost_allocation", {})
+        )
+        self._allocation_volume: dict[tuple[int, int, str], float] = {}
+        self._allocation_first_year: dict[tuple[int, str], int] = {}
         self._by_id = {segment.segment_id: segment for segment in network.segments}
         self._segments: dict[tuple[int, int], _SegmentState] = {}
         self._by_destination: dict[tuple[int, str, int], _SegmentState] = {}
@@ -825,6 +927,15 @@ class RouteCostLedger:
             )
         if route is None or volume <= 0.0:
             return
+        if self.cost_allocation:
+            key = (int(block_id), str(destination))
+            if key not in self.cost_allocation:
+                raise ValueError(f"no route cost allocation for block {block_id} to {destination}")
+            allocation_key = (int(year), int(block_id), str(destination))
+            self._allocation_volume[allocation_key] = (
+                self._allocation_volume.get(allocation_key, 0.0) + volume
+            )
+            self._allocation_first_year.setdefault(key, int(year))
         self._year_volume[year] = self._year_volume.get(year, 0.0) + volume
         self._year_distance[year] = self._year_distance.get(year, 0.0) + volume * route.length_m
         totals = self._dest_totals.setdefault(
@@ -848,10 +959,10 @@ class RouteCostLedger:
             # Aggregate per (year, destination, route): products of the same block to the
             # same destination share the route, so the per-segment work runs once per route
             # at flush time.
-            key = (year, destination, route.segment_ids)
-            flow = self._flows.get(key)
+            flow_key = (year, destination, route.segment_ids)
+            flow = self._flows.get(flow_key)
             if flow is None:
-                self._flows[key] = [volume]
+                self._flows[flow_key] = [volume]
             else:
                 flow[0] += volume
             return
@@ -1145,11 +1256,113 @@ class RouteCostLedger:
             ],
         )
 
+    def _allocated_totals(
+        self,
+    ) -> tuple[
+        dict[tuple[int, str], float],
+        dict[tuple[int, str], float],
+        dict[tuple[int, str], float],
+    ]:
+        """Return allocated build, maintain, and haul totals by year and destination.
+
+        Build is a fixed block cost charged once per block and destination, in the
+        first year the block routes there. Maintain is the same fixed block cost
+        charged once in every year the block routes. Haul is the routed volume times
+        the block's per-m3 haul rate.
+
+        Returns
+        -------
+        tuple of dict
+            ``(build, maintain, haul)`` keyed by ``(year, destination)``.
+        """
+        build: dict[tuple[int, str], float] = {}
+        maintain: dict[tuple[int, str], float] = {}
+        haul: dict[tuple[int, str], float] = {}
+        maintain_years: set[tuple[int, int, str]] = set()
+        for (year, block_id, destination), volume in self._allocation_volume.items():
+            _build_cost, maintain_cost, haul_rate = self.cost_allocation[(block_id, destination)]
+            haul[(year, destination)] = haul.get((year, destination), 0.0) + volume * haul_rate
+            year_key = (year, block_id, destination)
+            if year_key not in maintain_years:
+                maintain_years.add(year_key)
+                maintain[(year, destination)] = (
+                    maintain.get((year, destination), 0.0) + maintain_cost
+                )
+        for key, first_year in self._allocation_first_year.items():
+            build_cost, _maintain_cost, _haul_rate = self.cost_allocation[key]
+            _block_id, destination = key
+            build[(first_year, destination)] = (
+                build.get((first_year, destination), 0.0) + build_cost
+            )
+        return build, maintain, haul
+
+    def allocation_table(self) -> pd.DataFrame:
+        """Return the per-block route cost allocation the ledger applied.
+
+        The table is the reconciliation view against a bundle's ``block_routes.csv``:
+        one row per block and destination, with the routed volume, the fixed build
+        and maintain costs, the haul cost, and the source rates.
+
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``block_id``, ``destination``, ``first_year``, ``volume_m3``,
+            ``build_cost``, ``maintain_cost``, ``haul_cost``, ``build_cost_per_m3``,
+            ``maintain_cost_per_m3``, and ``haul_cost_per_m3``.
+        """
+        columns = [
+            "block_id",
+            "destination",
+            "first_year",
+            "volume_m3",
+            "routed_years",
+            "build_cost",
+            "maintain_cost",
+            "haul_cost",
+            "build_cost_per_m3",
+            "maintain_cost_per_m3",
+            "haul_cost_per_m3",
+        ]
+        if not self.cost_allocation:
+            return pd.DataFrame(columns=columns)
+        volume_by_key: dict[tuple[int, str], float] = {}
+        haul_by_key: dict[tuple[int, str], float] = {}
+        maintain_years: dict[tuple[int, str], set[int]] = {}
+        for (year, block_id, destination), volume in self._allocation_volume.items():
+            key = (block_id, destination)
+            volume_by_key[key] = volume_by_key.get(key, 0.0) + volume
+            _build_cost, _maintain_cost, haul_rate = self.cost_allocation[key]
+            haul_by_key[key] = haul_by_key.get(key, 0.0) + volume * haul_rate
+            maintain_years.setdefault(key, set()).add(year)
+        rows = []
+        for key, first_year in sorted(self._allocation_first_year.items()):
+            block_id, destination = key
+            build_cost, maintain_cost, haul_rate = self.cost_allocation[key]
+            volume = volume_by_key.get(key, 0.0)
+            years = max(len(maintain_years.get(key, set())), 1)
+            rows.append(
+                {
+                    "block_id": block_id,
+                    "destination": destination,
+                    "first_year": first_year,
+                    "volume_m3": volume,
+                    "routed_years": years,
+                    "build_cost": build_cost,
+                    "maintain_cost": maintain_cost * years,
+                    "haul_cost": haul_by_key.get(key, 0.0),
+                    "build_cost_per_m3": build_cost / volume if volume else 0.0,
+                    "maintain_cost_per_m3": maintain_cost / volume if volume else 0.0,
+                    "haul_cost_per_m3": haul_rate,
+                }
+            )
+        return pd.DataFrame(rows, columns=columns)
+
     def account_values(self, route_accounts: Sequence[RouteAccount]) -> pd.DataFrame:
         """Return the route account values, one row per period and account.
 
-        Each :class:`RouteAccount` sums a route value (haul, build, maintenance, or
-        volume) for its destination into its named account, scaled by its factor.
+        Each :class:`RouteAccount` sums a route value (haul, build, maintenance,
+        allocated build, allocated maintenance, or volume) for its destination
+        into its named account, scaled by its factor.
 
         Parameters
         ----------
@@ -1163,6 +1376,7 @@ class RouteCostLedger:
         """
         rows: list[dict[str, object]] = []
         self._flush()
+        allocated_build, allocated_maintain, allocated_haul = self._allocated_totals()
         for account in route_accounts:
             if account.product is not None:
                 for (year, destination, product), volume in self._product_volume.items():
@@ -1173,6 +1387,27 @@ class RouteCostLedger:
                             "offset": year,
                             "account": account.account,
                             "value": volume * account.factor,
+                        }
+                    )
+                continue
+            if account.kind in {
+                "allocated_build",
+                "allocated_maintain",
+                "allocated_haul",
+            }:
+                source = {
+                    "allocated_build": allocated_build,
+                    "allocated_maintain": allocated_maintain,
+                    "allocated_haul": allocated_haul,
+                }[account.kind]
+                for (year, destination), value in sorted(source.items()):
+                    if destination != account.destination:
+                        continue
+                    rows.append(
+                        {
+                            "offset": year,
+                            "account": account.account,
+                            "value": value * account.factor,
                         }
                     )
                 continue
@@ -1318,6 +1553,9 @@ class RouteCostLedger:
         used_roads = self.used_roads()
         if not used_roads.empty:
             used_roads.to_csv(out_dir / "used_roads.csv", index=False)
+        allocation = self.allocation_table()
+        if not allocation.empty:
+            allocation.to_csv(out_dir / "route_allocation_values.csv", index=False)
         report = self.route_cost_report()
         report.rename(columns=_ROUTE_COST_LABELS).to_csv(
             out_dir / "route_cost_report.csv", index=False
