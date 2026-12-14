@@ -5978,3 +5978,5 @@ tests: 129 passed. Dashboard: `OVERALL: GREEN`.
 - The fallback now covers only what the terms cannot price: a relaxation bound, a parallel search,
   a route configuration with delivery targets, opened roads, per-segment build and maintain accounts
   or duplicate accounts, and the spread, carbon, scenario and SDMD options.
+- The package metadata now carries a real support email in place of the placeholder address,
+  so that users have a contact for questions. Tracked in issue #1457.
