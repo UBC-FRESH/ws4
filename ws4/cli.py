@@ -794,34 +794,25 @@ _STATE_UNSUPPORTED_OPTIONS = (
     "control_file",
     "cooling_mode",
     "cooling_window",
-    "core_buffer_m",
     "edge_elements",
     "episodes",
     "flood_screen_config",
     "flow_repair_chains",
     "flow_repair_trials",
     "islands",
-    "max_opening_ha",
     "merge_weight",
-    "min_core_area_ha",
-    "min_green_up_years",
-    "patch_accounts",
     "patience",
     "reversion",
     "risk_validation_fraction",
-    "route_config",
     "scenario_file",
     "sdmd_dir",
     "seed_account",
     "seed_greedy",
-    "spatial_override",
-    "spatial_weight",
     "split_weight",
     "spread_accounts",
     "starts",
     "threads",
     "threshold",
-    "topology",
     "warm_cache",
 )
 
@@ -941,6 +932,21 @@ def _filter_seed(
     return kept, {"seed_blocks": len(kept), "seed_dropped": dropped}
 
 
+class _StateFallbackError(Exception):
+    """Raised when a state run cannot price what the configuration asks for."""
+
+    def __init__(self, options: list[str]) -> None:
+        """Record the options that need the operator-registry engine.
+
+        Parameters
+        ----------
+        options : list of str
+            The option names.
+        """
+        super().__init__(", ".join(options))
+        self.options = options
+
+
 def _state_optimize(
     dataset: Path,
     targets: Path,
@@ -958,6 +964,15 @@ def _state_optimize(
     lns_destroy: float,
     lns_max_destroy: int,
     seed: int,
+    topology: Path | None = None,
+    patch_accounts: Path | None = None,
+    route_config: Path | None = None,
+    max_opening_ha: float | None = None,
+    min_green_up_years: int | None = None,
+    min_core_area_ha: float | None = None,
+    core_buffer_m: float | None = None,
+    spatial_weight: float = 1.0,
+    spatial_override: bool = False,
 ) -> dict[str, object]:
     """Run the resident-state SA (the default engine) and materialise a run directory.
 
@@ -1016,7 +1031,6 @@ def _state_optimize(
                 f"{widths}. Split the run or pass --period-width explicitly."
             )
         period_width = widths[0] if widths else 1
-    account_list = tuple(sorted({target.account for target in target_list}))
     optimizer = Optimizer.from_dataset(
         dataset,
         OptimizeConfig(
@@ -1025,8 +1039,29 @@ def _state_optimize(
             iterations=1,
             threads=1,
             seed=seed,
+            topology_path=str(topology) if topology is not None else "",
+            patch_accounts_path=str(patch_accounts) if patch_accounts is not None else "",
+            route_config_path=str(route_config) if route_config is not None else "",
+            max_opening_ha=max_opening_ha,
+            min_green_up_years=min_green_up_years,
+            min_core_area_ha=min_core_area_ha,
+            core_buffer_m=core_buffer_m,
+            spatial_weight=spatial_weight,
+            allow_spatial_override=spatial_override,
         ),
     )
+    from .opt.state_terms import build_state_terms
+
+    terms, blockers = build_state_terms(optimizer, target_list, years=years)
+    if blockers:
+        raise _StateFallbackError([f"--{name.replace('_', '-')}" for name in blockers])
+    # The resident pages price the accounts they can hold; a target whose account a move
+    # term owns must not also get a resident column, or its penalty is counted twice.
+    owned: set[str] = set()
+    if terms is not None:
+        for term in terms.terms:
+            owned.update(str(target.account) for target in getattr(term, "owned", ()))
+    account_list = tuple(sorted({str(target.account) for target in target_list} - owned))
     trajectory = TrackTrajectory.build(optimizer.simulator(), years, account_list)
     blocks = sorted(int(block) for block in optimizer.simulator().fragments["block_id"].unique())
     state = BlockAccountState(
@@ -1055,6 +1090,8 @@ def _state_optimize(
     seed_stats: dict[str, int] = {}
     if initial:
         initial, seed_stats = _filter_seed(index, initial)
+    if terms is not None:
+        terms.reset(initial or {})
     if seed_state is not None:
         state.load_seed(seed_state)
     elif write_seed_state is not None and initial is not None:
@@ -1079,10 +1116,17 @@ def _state_optimize(
         lns_destroy=lns_destroy,
         lns_max_destroy=lns_max_destroy,
         seed=seed,
+        move_term=terms,
     )
-    exact = IncrementalObjective(optimizer, target_list)
-    exact.reset(summary["schedule"])
-    exact_match = math.isclose(exact.objective, summary["objective"], rel_tol=1e-9, abs_tol=1e-6)
+    if terms is not None:
+        # With move terms the resident pages are only part of the objective, so the
+        # reference is the operator-registry evaluator over the same schedule.
+        exact_objective = float(optimizer._evaluate(summary["schedule"], target_list))
+    else:
+        exact = IncrementalObjective(optimizer, target_list)
+        exact.reset(summary["schedule"])
+        exact_objective = float(exact.objective)
+    exact_match = math.isclose(exact_objective, summary["objective"], rel_tol=1e-9, abs_tol=1e-6)
     payload: dict[str, object] = {
         key: summary[key]
         for key in ("objective", "penalty", "evaluations", "iterations", "blocks", "elapsed")
@@ -1092,7 +1136,7 @@ def _state_optimize(
             "engine": "state-sa",
             "years": years,
             "period_width": period_width,
-            "verified_objective": exact.objective,
+            "verified_objective": exact_objective,
             "exact_match": exact_match,
             "schedule_out": str(schedule_out),
             "seed": seed,
@@ -1100,6 +1144,7 @@ def _state_optimize(
             "index_source": index_source,
             "index_path": str(index_path),
             "index_fingerprint": fingerprint,
+            "move_terms": [type(term).__name__ for term in terms.terms] if terms else [],
             **seed_stats,
         }
     )
@@ -1369,45 +1414,62 @@ def optimize(
             # instead of dropping the constraint or refusing the run.
             reasons = ["--mip-bound/--lp-bound"] if (mip_bound or lp_bound) else []
             reasons += [f"--{name.replace('_', '-')}" for name in unsupported]
-            print(
-                "[yellow]state-sa prices feature and product accounts only; "
-                f"{', '.join(reasons)} needs the operator-registry engine - "
-                "running --engine sa[/]"
-            )
+            print(f"[yellow]state-sa cannot price {', '.join(reasons)} - running --engine sa[/]")
             engine = "sa"
         else:
-            payload = _state_optimize(
-                dataset,
-                targets,
-                out,
-                years=years,
-                period_width=period_width,
-                iterations=iterations,
-                initial_schedule=initial_schedule,
-                candidate_index=candidate_index,
-                seed_state=seed_state,
-                write_seed_state=write_seed_state,
-                max_seconds=(
-                    state_max_seconds
-                    if state_max_seconds is not None
-                    else _parse_time_limit(time_limit)
-                ),
-                lns_weight=(
-                    lns_weight
-                    if lns_weight is not None
-                    else (0.0 if carbon_package is not None else 0.2)
-                ),
-                lns_destroy=lns_destroy,
-                lns_max_destroy=lns_max_destroy,
-                seed=seed,
-            )
-            table = Table(title="Optimization Summary (state-sa)")
-            table.add_column("key")
-            table.add_column("value")
-            for key, value in payload.items():
-                table.add_row(key, str(value))
-            print(table)
-            return
+            try:
+                payload = _state_optimize(
+                    dataset,
+                    targets,
+                    out,
+                    years=years,
+                    period_width=period_width,
+                    iterations=iterations,
+                    initial_schedule=initial_schedule,
+                    candidate_index=candidate_index,
+                    seed_state=seed_state,
+                    write_seed_state=write_seed_state,
+                    max_seconds=(
+                        state_max_seconds
+                        if state_max_seconds is not None
+                        else _parse_time_limit(time_limit)
+                    ),
+                    lns_weight=(
+                        lns_weight
+                        if lns_weight is not None
+                        else (0.0 if carbon_package is not None else 0.2)
+                    ),
+                    lns_destroy=lns_destroy,
+                    lns_max_destroy=lns_max_destroy,
+                    seed=seed,
+                    topology=topology,
+                    patch_accounts=patch_accounts,
+                    route_config=route_config,
+                    max_opening_ha=max_opening_ha,
+                    min_green_up_years=min_green_up_years,
+                    min_core_area_ha=min_core_area_ha,
+                    core_buffer_m=core_buffer_m,
+                    spatial_weight=spatial_weight,
+                    spatial_override=spatial_override,
+                )
+            except _StateFallbackError as fallback:
+                # The configuration asks for something the move terms cannot price - a
+                # delivery target, an opened-road set, a per-segment route account - so the
+                # run belongs on the engine that can.
+                print(
+                    "[yellow]state-sa cannot price "
+                    f"{', '.join(fallback.options)} with this configuration - "
+                    "running --engine sa[/]"
+                )
+                engine = "sa"
+            else:
+                table = Table(title="Optimization Summary (state-sa)")
+                table.add_column("key")
+                table.add_column("value")
+                for key, value in payload.items():
+                    table.add_row(key, str(value))
+                print(table)
+                return
     effective_lns = (
         lns_weight if lns_weight is not None else (0.0 if carbon_package is not None else 0.2)
     )
