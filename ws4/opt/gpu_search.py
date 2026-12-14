@@ -362,9 +362,8 @@ class _ObjectivePricer:
         percentages = (
             100.0 * (values - balance.unsqueeze(1)) / balance.unsqueeze(1).clamp_min(1e-300)
         )
-        # The CPU evaluator reports every non-reference period as infinite when the
-        # reference balance is not positive; clamping to a huge finite value would change
-        # the penalty whenever the target has a maximum bound.
+        # The percentages are infinite when the reference balance is not positive; clamping to a
+        # huge finite value would change the penalty whenever the target has a maximum bound.
         percentages = torch.where(
             (balance <= 0.0).unsqueeze(1),
             torch.full_like(percentages, math.inf),
@@ -382,10 +381,14 @@ class _ObjectivePricer:
             spec.scale,
         )
         mask = torch.arange(values.shape[1], device=self.device) != spec.reference
-        return (
+        total = (
             torch.where(mask.unsqueeze(0), penalty, torch.zeros_like(penalty)).sum(dim=1)
             * spec.factor
         )
+        # `flow_penalty` leaves a target inactive while any percentage is not finite, so the
+        # row prices zero rather than infinity.
+        inactive = ~torch.isfinite(percentages).all(dim=1)
+        return torch.where(inactive, torch.zeros_like(total), total)
 
 
 def _check_supported(evaluator: IncrementalObjective) -> None:

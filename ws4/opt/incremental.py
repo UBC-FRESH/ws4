@@ -257,8 +257,12 @@ class IncrementalObjective:
         ]
 
     def _flow_penalty_values(self, index: int, values: Sequence[float]) -> float:
-        """Price a flow target's percentage values."""
+        """Price a flow target's percentage values; inactive while a denominator is zero."""
         target = self.targets[index]
+        if any(not math.isfinite(value) for value in values):
+            # A zero denominator makes the percentage undefined. `flow_penalty` leaves the
+            # target inactive in that case, and the incremental evaluator must agree with it.
+            return 0.0
         return sum(penalty(value, target) for value in values)
 
     @staticmethod

@@ -398,11 +398,16 @@ def _target_flow_penalty(
         return 0.0
     ends = flow_period_ends(target, years)
     reference = ends.index(flow_reference_end(target, years))
-    return sum(
-        penalty(percentage, target)
+    percentages = [
+        percentage
         for position, percentage in enumerate(_percentages(values, reference))
         if position != reference and percentage is not None
-    )
+    ]
+    if any(not math.isfinite(percentage) for percentage in percentages):
+        # A zero denominator makes the percentage undefined; `flow_penalty` leaves such a
+        # target inactive, so this report helper reports zero for it too.
+        return 0.0
+    return sum(penalty(percentage, target) for percentage in percentages)
 
 
 def _cell_change(
