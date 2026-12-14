@@ -6103,3 +6103,12 @@ tests: 129 passed. Dashboard: `OVERALL: GREEN`.
   weather record now spans the fire record. The submission check passes: abstract 180 words,
   highlights 5, Introduction to Discussion 4,614 words, all three PDFs present. Manuscript
   `e6a33a7`.
+
+- P164.15: implemented the literal two-step weather procedure from the published appendix — station
+  weather adjusted to sea level, the 90th-percentile day selected on the C-2 head fire intensity,
+  and the selected values adjusted back to the elevation of each weather point with relationships
+  fitted across the 122 stations. The literal procedure raises exact class agreement to 34.9
+  percent but lowers the share within one class to 56.1 percent, and it widens the C-3 residual from
+  one class to four. Every documented weather construction leaves C-3 at or below the published
+  class, so the C-3 gap is not an artefact of how the 90th percentile is constructed. Evidence:
+  `notes/reports/p164-15-station-weather.md`; archive `8607c19`.

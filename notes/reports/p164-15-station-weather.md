@@ -150,6 +150,32 @@ more classes away, and they make C-3 worse: its median class falls from 5 to 3 a
 90th-percentile observed wind (median 15.0 km/h). The observed-wind variant remains the best
 overall.
 
+## The literal two-step procedure makes C-3 worse
+
+The appendix describes its weather step as: station data adjusted to sea level, zero-elevation head
+fire intensity calculated with the C-2 fuel type for ranking, the associated 90th-percentile fire
+weather adjusted back to actual elevation, and the 90th-percentile head fire intensity then
+calculated with the actual fuel types. That sequence was implemented
+(`scripts/build_sea_level_scenario.py`, `aoi/v2/station-scenario-sea-level.json`): the daily
+station weather is adjusted to sea level with the standard 6.5 degrees Celsius per kilometre lapse
+rate, the FWI System is rerun, the 90th-percentile day is selected on the C-2 head fire intensity,
+and the selected values are interpolated and adjusted back to the elevation of each weather point
+with relationships fitted across the 122 stations (FFMC -1.12 per km, BUI -18.0 per km, ISI -1.55
+per km, FWI -5.53 per km).
+
+| Scenario | Exact class | Within one class | Mean class difference | Class correlation | C-3 median class (published 6) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Literal two-step, sea-level ranking | 34.9% | 56.1% | 1.66 | 0.456 | 2 |
+| 90th-percentile ISI, wind derived | 32.4% | 65.2% | 1.28 | 0.565 | 3 |
+| 90th-percentile day on FWI | 37.5% | 58.9% | 1.43 | 0.504 | 3 |
+| **90th-percentile FFMC, BUI, observed wind** | 24.1% | **73.3%** | **1.20** | **0.629** | **5** |
+
+The literal procedure does not close the C-3 residual; it widens it. Selecting the day on the C-2
+intensity at sea level and then adjusting back to elevation lowers the fire weather of the upland
+C-3 cells, whose median class falls from 5 to 2. Every documented weather construction leaves C-3
+at or below the published class, so the C-3 gap is not an artefact of how the 90th percentile is
+constructed.
+
 ## The S-2 residual cannot be explained from public data
 
 The S-2 polygons are published as `B71_S-2` with `FT_PROMETHEUS` `S-2`, no modifier, process codes
