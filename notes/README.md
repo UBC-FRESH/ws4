@@ -281,6 +281,9 @@ Working notes for WS4. Notes are living: update them in the same change set as t
 - `reports/p164-public-data-ceiling.md` — the Phase 164 checkpoint: the best result
   obtainable with public data and information, every construction tested, and the two residuals
   that are not reachable.
+- `reviews/fire-behaviour-literature-review.md` — the state of the art in fire behaviour
+  modelling, whether the gaps the paper targets are open, the re-evaluated contributions, and the
+  edits proposed for the manuscript's claims.
 - `reports/p164-9-retention-model.md` — superseded TSA24-only retention model, temporal holdout,
   and null transfer.
 - `reports/p164-manuscript-portfolio.md` — superseded four-draft portfolio and the single-paper

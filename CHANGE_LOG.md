@@ -6162,3 +6162,13 @@ tests: 129 passed. Dashboard: `OVERALL: GREEN`.
   used the inputs this phase replaced and none needs adjustment. An earlier set of supersession
   notes on Phases 170, 172, and 176 was wrong for that reason and has been removed. The superseded
   inputs were used only by the Phase 164 tasks and the manuscript, and both are migrated.
+
+- P164: reviewed the fire behaviour modelling literature against the paper's four claimed
+  contributions. The gaps are narrower than the paper implies: coarse-grained calibration is already
+  criticised and cross-validated in the statistical-calibration literature, the replay design exists
+  in PiRPLO and in FSim, and the fuel-map disagreement the work measured (27.6 percent) matches the
+  26 percent provincial-national scaling agreement published by Baron et al. (2024). The review also
+  changed the work: the publisher's limitation list states that the published head fire intensity
+  excludes slope influences, and ignoring slope raises the agreement from 73.9 to 76.8 percent
+  within one class. Proposed edits to the manuscript's claims are recorded for maintainer approval.
+  Evidence: `notes/reviews/fire-behaviour-literature-review.md`.

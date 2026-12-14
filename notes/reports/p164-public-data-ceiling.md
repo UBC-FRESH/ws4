@@ -21,13 +21,17 @@ state this note records.
 
 ## The number
 
-| Measure | Best construction (per-cell 90th-percentile station weather) |
+| Measure | Best construction (per-cell station weather, slope ignored) |
 | --- | ---: |
-| Same published class | 23.2% |
-| Within one class | 73.9% |
-| Within two classes | 90.2% |
-| Mean class difference | 1.18 |
-| Class correlation | 0.627 |
+| Same published class | 25.8% |
+| Within one class | 76.8% |
+| Within two classes | 89.8% |
+| Mean class difference | 1.14 |
+| Class correlation | 0.626 |
+
+The publisher's own limitation list states that the 90th-percentile head fire intensity excludes
+slope influences and higher-than-average wind speed. Implementing that raises the agreement from
+73.9 to 76.8 percent within one class. See `notes/reviews/fire-behaviour-literature-review.md`.
 
 The best exact-class agreement over all constructions tested is 37.5 percent, from the day whose
 FWI sits at the 90th percentile, at the cost of within-one-class agreement.
