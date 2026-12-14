@@ -566,7 +566,7 @@ deliverable. Each item names its task issue.
 
 - **KFC external test of the fire-behaviour layer.** `deferred`. Run the documented-process head
   fire intensity comparison in the Kamloops Fire Centre, where the LiDAR-improved fuel typing lands
-  in Phase 3 of that project, and test whether the public-data ceiling (73.9 percent of cells
+  in Phase 3 of that project, and test whether the public-data ceiling (76.4 percent of cells
   within one class) is area-specific. Target: a follow-up study, not this paper. Evidence:
   `notes/reports/p164-public-data-ceiling.md`.
 
@@ -574,8 +574,8 @@ deliverable. Each item names its task issue.
 
 - **Public-data ceiling.** `done`. With the published fuel types, the public station records, the
   documented process, and a fire-behaviour layer that matches `cffdrs` 1.9.2 exactly, the model
-  reproduces the published head fire intensity map's pattern and not its values: 73.9 percent of the
-  comparable cells within one class, mean class difference 1.18, correlation 0.627. Evidence:
+  reproduces the published head fire intensity map's pattern and not its values: 76.4 percent of the
+  comparable cells within one class, mean class difference 1.15, correlation 0.626. Evidence:
   `notes/reports/p164-public-data-ceiling.md`.
 - **C-3 residual.** `out of scope` for public data. One class low under every weather construction
   and invariant to stand-level canopy structure. Target: the data request in P164.16 (#1469).

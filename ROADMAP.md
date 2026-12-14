@@ -4957,9 +4957,9 @@ decisions.
 Checkpoint note (2026-12-14): P164.10 to P164.15 are complete and the phase holds its result.
 With the published fuel types, the public station records, the documented process, and a fire
 behaviour layer that matches the reference Canadian implementation exactly, the model reproduces
-the published head fire intensity map's pattern and not its values: 73.9 percent of the comparable
-cells fall within one published class, the mean class difference is 1.18 classes, and the class
-correlation is 0.627. The two residuals, C-3 one class low and S-2 three classes high, are not
+the published head fire intensity map's pattern and not its values: 76.4 percent of the comparable
+cells fall within one published class, the mean class difference is 1.15 classes, and the class
+correlation is 0.626, with slope ignored as the publisher's limitation list states. The two residuals, C-3 one class low and S-2 three classes high, are not
 reachable with public data. The evidence is `notes/reports/p164-public-data-ceiling.md`. P164.16 and
 P164.17 are the two decisions that follow, and both are maintainer decisions.
 
