@@ -6155,3 +6155,10 @@ tests: 129 passed. Dashboard: `OVERALL: GREEN`.
   phase replaced. The backlog gains a checkpoint section with the two residuals and the open
   decision. Dashboard: **RED** on tests coverage 89.32% (pre-existing; coverage measures `scripts/`
   only); lint, format, types, validator, docs, and docstrings pass.
+
+- P164: completed the roadmap review. Every fire phase was checked against this phase's migration.
+  Phases 166 to 178 run on the CFSDS event fixtures (FireSTARR Fuel 2023 fuel, Open-Meteo hourly
+  reanalysis, fixture burnable masks) and Phases 180 to 190 on the TSA24 estate, so none of them
+  used the inputs this phase replaced and none needs adjustment. An earlier set of supersession
+  notes on Phases 170, 172, and 176 was wrong for that reason and has been removed. The superseded
+  inputs were used only by the Phase 164 tasks and the manuscript, and both are migrated.

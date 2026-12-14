@@ -4963,10 +4963,11 @@ correlation is 0.627. The two residuals, C-3 one class low and S-2 three classes
 reachable with public data. The evidence is `notes/reports/p164-public-data-ceiling.md`. P164.16 and
 P164.17 are the two decisions that follow, and both are maintainer decisions.
 
-Supersession note (2026-12-14): the conclusions of Phases 170, 172, and 176 were reached on inputs
-this phase replaced — the corrected POWER weather grid, the VRI-derived fuel typing, and the
-burnable mask before the national fuel grid gap-fill. Their results stand as recorded for those
-inputs and are not re-derived here.
+Roadmap review (2026-12-14): every fire phase was reviewed against this phase's migration. Phases
+166 to 178 run on the CFSDS event fixtures (FireSTARR fuel, Open-Meteo hourly reanalysis, fixture
+masks) and Phases 180 to 190 on the TSA24 estate, so none of them used the inputs this phase
+replaced and none needs adjustment. The superseded inputs were used only by the Phase 164 tasks and
+the manuscript, and both are migrated.
 
 Transfer note (2026-12-13): P164.10 to P164.13 carry four findings across from the Kamloops Fire
 Centre fuel-mapping work, which is a parallel implementation in
@@ -5152,6 +5153,16 @@ Acceptance:
 - Dominant structural cause narrowed.
 - Dashboard green.
 
+## Event-fixture phase review (2026-12-14)
+
+Phases 166 to 178 run on the CFSDS event fixtures, whose inputs are the FireSTARR Fuel 2023 fuel
+grid, Open-Meteo hourly reanalysis weather, and the fixtures' own burnable masks. The Phase 164
+migration replaced the five-TSA AOI weather grid, the AOI fuel typing, and the AOI burnable mask,
+none of which those phases use. Their conclusions therefore stand unchanged and need no adjustment.
+The phases covered are 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, and 178. Phases
+180 to 190 work on the TSA24 estate, succession, and the optimizer, and are likewise unaffected.
+Only the Phase 164 tasks and the manuscript used the superseded AOI inputs, and both are migrated.
+
 ## Phase 170: Reanalysis weather consistency
 
 Parent issue: #1011
@@ -5172,9 +5183,6 @@ Goal: test whether Open-Meteo reanalysis weather explains the late-growth bias.
 Result: FFMC and ISI are close (median absolute deltas 0.77 and 0.88); BUI is higher but not
 the dominant ROS driver. Weather is not the primary cause. Next: containment/stopping or event
 timing.
-
-Supersession note (2026-12-14): this result was reached on the corrected POWER weather grid that
-Phase 164 replaced with an ERA5-Land noon-observation record. It stands as recorded for that input.
 
 Acceptance:
 
@@ -5231,10 +5239,6 @@ Goal: test whether fuel heterogeneity drives the overprediction.
 
 Result: median per-cell ratio 10.35x; homogeneous-dominant 10.25x; only 2 of 6 changed
 slightly. Fuel is not the cause. Remaining: suppression/containment or ROS scale.
-
-Supersession note (2026-12-14): this result was reached on the VRI-derived fuel typing. Phase 164
-showed that the published BC Wildfire Service fuel-type layer and the national fuel grid agree with
-that typing on only 27.6 percent of the cells where both name a burnable fuel.
 
 Acceptance:
 
@@ -5346,11 +5350,6 @@ Goal: quantify how much of the overprediction is the model filling the burnable 
 
 Result: median simulated area / basin 0.995; median observed / basin 0.130; 8 of 12
 simulations fill at least 95% of the basin. The model is basin-limited.
-
-Supersession note (2026-12-14): this result was reached on the burnable mask before Phase 164
-filled the excluded land from the national fuel grid, which enlarged the burnable area by 34.7
-percent of the AOI and moved the modelled size of poorly represented fires from a median ratio of
-0.96 to 16.43.
 
 Acceptance:
 

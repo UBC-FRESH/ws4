@@ -85,6 +85,21 @@ A data request to the BC Wildfire Service for the 90th-percentile weather interp
 canopy parameters used in the published raster. That is the only route that can close the C-3 and
 S-2 residuals, and it is an external request that needs maintainer approval.
 
+## Roadmap review
+
+Every fire phase was reviewed against this migration. The inputs this phase replaced were the
+five-TSA AOI weather grid, the AOI fuel typing, and the AOI burnable mask.
+
+| Phases | Inputs they run on | Adjustment |
+| --- | --- | --- |
+| 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178 | CFSDS event fixtures: FireSTARR Fuel 2023 fuel, Open-Meteo hourly reanalysis weather, fixture burnable masks | None. They do not use the superseded inputs; their conclusions stand |
+| 180 to 190 | TSA24 estate, succession, LANDIS, optimizer | None |
+| 164.8, 164.9, and the manuscript | The five-TSA AOI pipeline | Migrated and rerun |
+
+An earlier version of this note carried supersession notes on Phases 170, 172, and 176. Those were
+wrong: those phases run on the event fixtures, not on the AOI weather grid, the VRI-derived fuel
+typing, or the AOI burnable mask. The notes were removed and replaced with the review above.
+
 ## Proposed next steps
 
 1. **Decide the deliverable.** Either accept this checkpoint as the result and submit the manuscript
@@ -92,9 +107,6 @@ S-2 residuals, and it is an external request that needs maintainer approval.
    decisions; the manuscript is not submitted and no submission action has been taken.
 2. **Open the data request** to the BC Wildfire Service for the weather interpolation, the canopy
    parameters, and the fuel layer vintage used in the raster.
-3. **Apply the same weather finding to the earlier fire phases.** Phases 170, 172, and 176 reached
-   their conclusions on the superseded weather grid, the VRI-derived fuel typing, and the
-   pre-gap-fill burnable mask. Their conclusions are recorded as reached on those inputs.
-4. **Keep the containment question as the next modelling requirement.** The replay still shows that
+3. **Keep the containment question as the next modelling requirement.** The replay still shows that
    the modelled size of a real ignition carries no information about its recorded size, and the
    public incident record carries no response time or suppression capacity.
