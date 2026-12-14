@@ -257,6 +257,35 @@ Every public route to closing the C-3 and S-2 residuals has now been tested and 
 publisher's own weather interpolation and canopy parameters are not obtainable. The comparison is
 at the ceiling of what the public record supports.
 
+## Two further gaps: daily peak burning and interpolation resolution
+
+The dataset record says the published values "represent daily peak burning head fire intensity
+values", and the documented process interpolates the station values to a 50 m grid. Neither was
+reproduced in the runs above, so both were tested.
+
+**Daily peak burning.** The station datamart carries hourly fine fuel moisture code, initial spread
+index, and wind, and the daily buildup index on the daily observation row. The peak burning hour of
+each station-day is the hour with the highest initial spread index; the 90th-percentile day is then
+selected on its C-2 head fire intensity (`scripts/build_peak_scenario.py`). At that day the median
+FFMC is 90.0, the median BUI 68.5, and the median wind 13.3 km/h.
+
+**Interpolation resolution.** The station values were interpolated to every 250 m mosaic cell
+instead of to the 410 weather points (`scripts/build_scenario_grid.py`, read by
+`scripts/build_psta_hfi.py --scenario-grid`).
+
+| Variant | Exact class | Within one class | Mean class difference | Class correlation |
+| --- | ---: | ---: | ---: | ---: |
+| 90th-percentile FFMC, BUI, wind, per point | 24.1% | 73.3% | 1.20 | 0.629 |
+| 90th-percentile FFMC, BUI, wind, per cell | 23.2% | **73.9%** | **1.18** | 0.627 |
+| Daily peak burning, per point | 35.5% | 58.1% | 1.52 | 0.479 |
+| Daily peak burning, per cell | 36.0% | 58.4% | 1.51 | 0.478 |
+| Peak burning with the seasonal 90th-percentile BUI, per cell | 36.0% | 58.4% | 1.51 | 0.478 |
+
+Peak burning raises exact class agreement by twelve points and lowers the share within one class by
+fifteen, and it moves C-3 further from the published class (median class 3 against 6). Interpolating
+per cell instead of per point changes the result by less than one point. Neither closes the C-3 or
+the S-2 residual, and combining the two constructions does not either.
+
 ## The ceiling of the documented process
 
 With the documented inputs, the green-up switch, and the station weather, the comparison is at its

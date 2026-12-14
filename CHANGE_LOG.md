@@ -6132,3 +6132,12 @@ tests: 129 passed. Dashboard: `OVERALL: GREEN`.
   at BC Wildfire Service headquarters. Every public route to closing the C-3 and S-2 residuals has
   now been tested and refuted, so the comparison is at the ceiling of what the public record
   supports. Evidence: `notes/reports/p164-15-station-weather.md`.
+
+- P164.15: tested the two remaining gaps. Daily peak burning was built from the hourly station
+  records — the hour with the highest initial spread index of each station-day, ranked on its C-2
+  head fire intensity — and the station values were interpolated to every mosaic cell instead of to
+  the 410 weather points. Peak burning raises exact class agreement from 24.1 to 36.0 percent and
+  lowers the share within one class from 73.3 to 58.4 percent, and it moves C-3 further from the
+  published class. Per-cell interpolation changes the result by less than one point. Combining the
+  two does not close either residual. Evidence: `notes/reports/p164-15-station-weather.md`; archive
+  `7d6698a`.
