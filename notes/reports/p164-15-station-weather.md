@@ -131,6 +131,35 @@ fire-behaviour model reproduces the published head fire intensity map to within 
 three cells in four and within two classes for nine cells in ten, against 20.3 percent within one
 class before this work.
 
+## Driving the model with the 90th-percentile initial spread index
+
+The documentation says the analysis used the 90th percentile of the fire-weather indices, which can
+include the initial spread index. The index is a function of the fine fuel moisture code and the
+wind speed, so a 90th-percentile index implies a wind speed that no single day necessarily carried.
+Both constructions were tested.
+
+| Scenario | Exact class | Within one class | Mean class difference | Class correlation |
+| --- | ---: | ---: | ---: | ---: |
+| 90th-percentile FFMC, BUI, and ISI, wind derived from the ISI | 32.4% | 65.2% | 1.28 | 0.565 |
+| The day's FFMC and BUI with the 90th-percentile ISI, wind derived | 33.6% | 57.1% | 1.65 | 0.429 |
+| 90th-percentile FFMC, BUI, and observed wind (the best variant) | 24.1% | 73.3% | 1.20 | 0.629 |
+
+The index-driven variants land exactly on the published class more often but are more often two or
+more classes away, and they make C-3 worse: its median class falls from 5 to 3 against the published
+6, because the wind implied by the 90th-percentile index (median 10.5 km/h) is lower than the
+90th-percentile observed wind (median 15.0 km/h). The observed-wind variant remains the best
+overall.
+
+## The S-2 residual has no published explanation
+
+The S-2 polygons are published as `B71_S-2` with `FT_PROMETHEUS` `S-2`, no modifier, process codes
+2003 and 2005, and no confidence flag. Under the station weather the published class 3 implies a
+slash fuel consumption of roughly 1 to 3 kg/m2, against the FBP default of about 12 kg/m2 at the
+station 90th-percentile BUI of 85.9. Nothing in the published attributes explains the difference.
+The dataset record states that the published raster was built "based on the fuels identified in
+provincial inventory in early 2021", so the most likely explanation is that the public fuel layer
+has been updated since the raster was built.
+
 ## What remains
 
 - **C-3 and S-2.** C-3 sits one class below the published value and S-2 five classes above it. The

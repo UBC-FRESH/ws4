@@ -6074,3 +6074,13 @@ tests: 129 passed. Dashboard: `OVERALL: GREEN`.
   `notes/reports/p164-15-station-weather.md`. Dashboard: **RED** on tests coverage 89.32%
   (pre-existing; coverage measures `scripts/` only); lint, format, types, validator, docs, and
   docstrings pass.
+
+- P164.15: tested the two index-driven weather constructions the documentation allows — the
+  90th-percentile FFMC, BUI, and initial spread index with the wind derived from the index, and the
+  day's FFMC and BUI with the 90th-percentile index. They raise exact class agreement to 32-34
+  percent but lower the share within one class, and they make C-3 worse, because the wind implied by
+  the 90th-percentile index (median 10.5 km/h) is lower than the 90th-percentile observed wind
+  (median 15.0 km/h). The observed-wind variant stays the best overall at 73.3 percent within one
+  class. The published S-2 polygons carry no modifier or process code that explains their published
+  class; the dataset record states the raster was built on the early-2021 fuel inventory. Evidence:
+  `notes/reports/p164-15-station-weather.md`; archive `3e7ef64`.
