@@ -330,6 +330,11 @@ class BlockAccountState:
         self._row_cache_limit = 250_000
         self._seed_loaded = False
         self._fragment_cache: dict[int, tuple[list[int], list[int], list[float]]] = {}
+        self._feature_columns = tuple(
+            (column, account)
+            for column, account in enumerate(self.accounts)
+            if str(account).startswith("feature.")
+        )
         # Filter treatment products down to the watched product accounts once.
         self._product_curves: dict[tuple[int, str], tuple[tuple[Any, int], ...]] = {}
         for (track, treatment), products in self.trajectory.simulator._products_by_key.items():
@@ -352,7 +357,10 @@ class BlockAccountState:
 
     def _row_for(self, block: int, events: Sequence[tuple[str, int]]) -> tuple[Any, Any]:
         """Return cached state/event period rows for one block option."""
-        key = (int(block), tuple((str(treatment), int(year)) for treatment, year in events))
+        if isinstance(events, tuple) and (not events or isinstance(events[0], tuple)):
+            key = (int(block), events)
+        else:
+            key = (int(block), tuple((str(treatment), int(year)) for treatment, year in events))
         cached = self._row_cache.get(key)
         if cached is None:
             cached = self._period_rows(int(block), key[1])
@@ -379,6 +387,82 @@ class BlockAccountState:
         return cached
 
     def _period_rows(self, block: int, events: Sequence[tuple[str, int]]) -> tuple[Any, Any]:
+        """Return feature/state and treatment-event period rows.
+
+        The pages are 20 periods by a few accounts, so numpy arithmetic on single cells
+        costs far more than the arithmetic itself.  Build the rows as Python floats in the
+        same order as the reference implementation and convert once at the end.
+        """
+        import numpy as np
+        from bisect import bisect_right
+
+        simulator = self.trajectory.simulator
+        tracks, fragment_offsets, areas = self._fragments(int(block))
+        accounts = len(self.accounts)
+        if not tracks:
+            return (
+                np.zeros((self.periods, accounts), dtype=np.float64),
+                np.zeros((self.periods, accounts), dtype=np.float64),
+            )
+        feature_columns = self._feature_columns
+        ordered = sorted((int(offset), str(treatment)) for treatment, offset in events)
+        state_row = [[0.0] * accounts for _ in range(self.periods)]
+        event_row = [[0.0] * accounts for _ in range(self.periods)]
+        segments: list[tuple[list[int], list[int], list[int], float]] = []
+        for fragment_track, fragment_offset, area in zip(
+            tracks, fragment_offsets, areas, strict=True
+        ):
+            starts = [0]
+            segment_tracks = [fragment_track]
+            segment_ages = [fragment_offset]
+            current_track = fragment_track
+            current_offset = fragment_offset
+            current_start = 0
+            for offset, treatment in ordered:
+                if offset < current_start or offset >= self.years:
+                    continue
+                age = current_offset + offset - current_start
+                transition = simulator._treatment_by_key.get((current_track, treatment))
+                if transition is None:
+                    continue
+                for curve, column in self._product_curves.get((current_track, treatment), ()):
+                    event_row[offset // self.period_width][column] += area * simulator._curve_value(
+                        curve, age
+                    )
+                current_track = int(transition[0])
+                current_offset = int(transition[1])
+                current_start = offset
+                starts.append(offset)
+                segment_tracks.append(current_track)
+                segment_ages.append(current_offset)
+            segments.append((starts, segment_tracks, segment_ages, area))
+
+        feature_values = self.trajectory.feature_values
+        for period, offset in enumerate(self.feature_offsets):
+            row = state_row[period]
+            for starts, segment_tracks, segment_ages, area in segments:
+                active = bisect_right(starts, offset) - 1
+                track = segment_tracks[active]
+                age = segment_ages[active] + offset - starts[active]
+                feature_track = feature_values.get(track)
+                if feature_track is None:
+                    for column, label in feature_columns:
+                        row[column] += area * self.trajectory._feature(track, age, label)
+                    continue
+                for column, label in feature_columns:
+                    series = feature_track.get(label)
+                    if series is not None and 0 <= age < len(series):
+                        row[column] += area * series[age]
+                    else:
+                        row[column] += area * self.trajectory._feature(track, age, label)
+        return (
+            np.asarray(state_row, dtype=np.float64),
+            np.asarray(event_row, dtype=np.float64),
+        )
+
+    def _period_rows_reference(
+        self, block: int, events: Sequence[tuple[str, int]]
+    ) -> tuple[Any, Any]:
         """Return feature/state and treatment-event period rows.
 
         The implementation walks each fragment's splice segments directly.  It avoids
@@ -545,6 +629,36 @@ class BlockAccountState:
         self.state[:, index, :] = current_state
         self.event_state[:, index, :] = current_event
 
+    def rows_delta(
+        self, changes: dict[int, Sequence[tuple[str, int]] | None]
+    ) -> tuple[Any, Any]:
+        """Return the period-total change a set of block reassignments would make.
+
+        The current rows are read straight from the resident pages and only the new options
+        are priced, so rejecting a move costs nothing to undo.
+        """
+        import numpy as np
+
+        delta_state = np.zeros((self.periods, len(self.accounts)), dtype=np.float64)
+        delta_event = np.zeros((self.periods, len(self.accounts)), dtype=np.float64)
+        for block, events in changes.items():
+            index = self.block_index[int(block)]
+            new_state, new_event = self._row_for(int(block), events or ())
+            delta_state += new_state - self.state[:, index, :]
+            delta_event += new_event - self.event_state[:, index, :]
+        return delta_state, delta_event
+
+    def commit(self, changes: dict[int, Sequence[tuple[str, int]] | None]) -> None:
+        """Write already-priced changes into the resident pages and totals."""
+        for block, events in changes.items():
+            index = self.block_index[int(block)]
+            new_state, new_event = self._row_for(int(block), events or ())
+            self.state_totals += new_state - self.state[:, index, :]
+            self.event_totals += new_event - self.event_state[:, index, :]
+            self.state[:, index, :] = new_state
+            self.event_state[:, index, :] = new_event
+        self._project()
+
     def set_schedule(self, schedule: dict[int, tuple[tuple[str, int], ...]]) -> None:
         """Apply a complete schedule to the resident state.
 
@@ -597,7 +711,12 @@ def run_state_sa(
     swap_weight: float = 0.5,
     warmup_iterations: int = 1000,
     initial: dict[int, tuple[tuple[str, int], ...]] | None = None,
+    spatial_model: Any | None = None,
+    spatial_account: str | None = None,
+    spatial_period: int | None = None,
+    spatial_year: Callable[[Sequence[tuple[str, int]]], float | None] | None = None,
     on_step: Callable[[int, BlockAccountState, float], None] | None = None,
+    stop_when: Callable[[int, dict, float], bool] | None = None,
 ) -> tuple[dict[int, tuple[tuple[str, int], ...]], float]:
     """Run a small SA loop over compact block option indices using resident pages.
 
@@ -649,7 +768,7 @@ def run_state_sa(
     rng = random.Random(seed)
     index = candidates if isinstance(candidates, CandidateIndex) else None
     blocks = (
-        [int(block) for block in index.blocks.tolist()]
+        [int(block) for block in index.blocks.tolist() if index.option_count(int(block)) > 0]
         if index is not None
         else [block for block in state.blocks if candidates.get(block)]
     )
@@ -657,9 +776,20 @@ def run_state_sa(
     if schedule and not state._seed_loaded:
         state.set_schedule(schedule)
     calculator = StateObjective(state, targets)
+    spatial_column: int | None = None
+    spatial_species: str | None = None
+    spatial_total = 0.0
+    if spatial_model is not None:
+        if spatial_account is None or spatial_period is None or spatial_year is None:
+            raise ValueError("spatial_model requires account, period, and year mapping")
+        spatial_column = state.account_index[spatial_account]
+        spatial_species = spatial_account.rsplit(".", 1)[-1]
+        spatial_total = float(spatial_model.totals()[spatial_species])
+        state.period_totals[spatial_period, spatial_column] = spatial_total
     current = calculator.value()
     best = current
-    best_schedule = dict(schedule)
+    accepted_log: list[tuple[int, tuple[tuple[str, int], ...] | None]] = []
+    best_length = 0
     temp = temperature
     operator_names = ("toggle", "shift", "swap", "lns")
     operator_weights = (
@@ -669,35 +799,60 @@ def run_state_sa(
         max(0.0, lns_weight) if schedule else 0.0,
     )
 
+    def pick_members(count: int) -> list[int]:
+        """Return ``count`` distinct assigned blocks without copying the whole schedule."""
+        members: list[int] = []
+        seen: set[int] = set()
+        guard = count * 8 + 16
+        while len(members) < count and guard > 0 and blocks:
+            guard -= 1
+            block = rng.choice(blocks)
+            if block in schedule and block not in seen:
+                seen.add(block)
+                members.append(block)
+        if len(members) < count:
+            remaining = [block for block in schedule if block not in seen]
+            if remaining:
+                members.extend(rng.sample(remaining, min(count - len(members), len(remaining))))
+        return members
+
     def option(block: int) -> tuple[tuple[str, int], ...]:
         if index is not None:
             return index.chain(block, rng.randrange(index.option_count(block)))
         return rng.choice(candidates[block])
 
-    def random_move() -> dict[int, tuple[tuple[str, int], ...] | None]:
+    def random_move() -> tuple[
+        dict[int, tuple[tuple[str, int], ...] | None],
+        dict[int, tuple[tuple[str, int], ...] | None],
+    ]:
         """Diversify with single-block assignments or a bounded LNS move."""
         use_lns = bool(schedule) and lns_weight > 0.0 and rng.random() < lns_weight
         if use_lns:
             count = max(1, int(len(schedule) * lns_destroy))
             count = min(count, lns_max_destroy, len(schedule))
-            changed = rng.sample(list(schedule), count)
+            changed = pick_members(count)
+            if not changed:
+                return {}, {}
             previous: dict[int, tuple[tuple[str, int], ...] | None] = {
                 block: schedule[block] for block in changed
             }
+            changes: dict[int, tuple[tuple[str, int], ...] | None] = {}
             for block in changed:
                 chain = option(block)
+                changes[block] = chain
                 schedule[block] = chain
-                state.set_block(block, chain)
-            return previous
+            return changes, previous
         block = rng.choice(blocks)
         previous = {block: schedule.get(block)}
         chain = option(block)
         schedule[block] = chain
-        state.set_block(block, chain)
-        return previous
+        return {block: chain}, previous
 
-    def mixed_move() -> dict[int, tuple[tuple[str, int], ...] | None]:
-        """Apply one weighted toggle/shift/swap/LNS move."""
+    def mixed_move() -> tuple[
+        dict[int, tuple[tuple[str, int], ...] | None],
+        dict[int, tuple[tuple[str, int], ...] | None],
+    ]:
+        """Offer one weighted toggle/shift/swap/LNS move without touching the pages."""
         operator = (
             rng.choices(operator_names, weights=operator_weights, k=1)[0]
             if sum(operator_weights) > 0.0
@@ -706,25 +861,26 @@ def run_state_sa(
         if operator == "lns" and schedule:
             count = max(1, int(len(schedule) * lns_destroy))
             count = min(count, lns_max_destroy, len(schedule))
-            changed = rng.sample(list(schedule), count)
+            changed = pick_members(count)
+            if not changed:
+                return {}, {}
             previous: dict[int, tuple[tuple[str, int], ...] | None] = {
                 block: schedule[block] for block in changed
             }
+            changes: dict[int, tuple[tuple[str, int], ...] | None] = {}
             for block in changed:
                 chain = option(block)
+                changes[block] = chain
                 schedule[block] = chain
-                state.set_block(block, chain)
-            return previous
+            return changes, previous
         if operator == "swap" and len(schedule) >= 2:
-            first, second = rng.sample(list(schedule), 2)
-            previous = {
-                first: schedule[first],
-                second: schedule[second],
-            }
+            picked = pick_members(2)
+            if len(picked) < 2:
+                return {}, {}
+            first, second = picked
+            previous = {first: schedule[first], second: schedule[second]}
             schedule[first], schedule[second] = schedule[second], schedule[first]
-            state.set_block(first, schedule[first])
-            state.set_block(second, schedule[second])
-            return previous
+            return {first: schedule[first], second: schedule[second]}, previous
         if operator == "shift" and schedule:
             shifted: int | None = None
             if index is not None:
@@ -734,51 +890,98 @@ def run_state_sa(
                         shifted = probe
                         break
             if shifted is None:
-                assigned = [
-                    candidate_block
-                    for candidate_block in schedule
-                    if index is None or index.option_count(candidate_block) > 1
-                ]
-                shifted = rng.choice(assigned) if assigned else rng.choice(list(schedule))
+                picked = pick_members(1)
+                if not picked:
+                    return {}, {}
+                shifted = picked[0]
             previous = {shifted: schedule[shifted]}
             chain = option(shifted)
             schedule[shifted] = chain
-            state.set_block(shifted, chain)
-            return previous
+            return {shifted: chain}, previous
         toggled = rng.choice(blocks)
         old = schedule.get(toggled)
-        previous = {toggled: old}
         if old is not None and rng.random() < 0.5:
             schedule.pop(toggled, None)
-            state.set_block(toggled, ())
-        else:
-            chain = option(toggled)
-            schedule[toggled] = chain
-            state.set_block(toggled, chain)
-        return previous
+            return {toggled: None}, {toggled: old}
+        chain = option(toggled)
+        schedule[toggled] = chain
+        return {toggled: chain}, {toggled: old}
 
+    import os
+    from time import perf_counter as _clock
+
+    _phase = os.environ.get("WS4_PHASE_TIMING") == "1"
+    _t = {"move": 0.0, "rows": 0.0, "value": 0.0, "reject": 0.0, "step": 0.0}
     warmup = max(0, min(warmup_iterations, iterations))
     for iteration in range(1, iterations + 1):
-        previous = random_move() if iteration <= warmup else mixed_move()
-        candidate = calculator.value()
+        _p0 = _clock() if _phase else 0.0
+        changes, previous = random_move() if iteration <= warmup else mixed_move()
+        delta_state = delta_event = None
+        if _phase:
+            _p1 = _clock(); _t["move"] += _p1 - _p0; _p0 = _p1
+        spatial_previous = None
+        bird_before = spatial_total
+        if changes:
+            delta_state, delta_event = state.rows_delta(changes)
+            state.period_totals += delta_state + delta_event
+            if spatial_column is not None:
+                spatial_previous = {block: spatial_model.current(block) for block in changes}
+                move = {block: spatial_year(chain) for block, chain in changes.items()}
+                spatial_total += float(
+                    spatial_model.apply(move).get(spatial_species, 0.0)
+                )
+                state.period_totals[spatial_period, spatial_column] = spatial_total
+        else:
+            delta_state = delta_event = None
+        if _phase:
+            _p1 = _clock(); _t["rows"] += _p1 - _p0; _p0 = _p1
+        candidate = calculator.value() if changes else current
+        if _phase:
+            _p1 = _clock(); _t["value"] += _p1 - _p0; _p0 = _p1
         delta = candidate - current
         if delta <= 0.0 or rng.random() < math.exp(-delta / max(temp, 1e-12)):
             current = candidate
+            if changes:
+                accepted_log.extend(changes.items())
+                state.commit(changes)
+                if spatial_column is not None:
+                    state.period_totals[spatial_period, spatial_column] = spatial_total
             if candidate < best:
                 best = candidate
-                best_schedule = dict(schedule)
-        else:
+                best_length = len(accepted_log)
+        elif changes:
+            state.period_totals -= delta_state + delta_event
+            if spatial_column is not None:
+                spatial_total = bird_before
+                state.period_totals[spatial_period, spatial_column] = spatial_total
+                spatial_model.apply(spatial_previous)
             for block, old in previous.items():
                 if old is None:
                     schedule.pop(block, None)
                 else:
                     schedule[block] = old
-                state.set_block(block, old or ())
+        if _phase:
+            _p1 = _clock(); _t["reject"] += _p1 - _p0; _p0 = _p1
         if on_step is not None:
             on_step(iteration, state, best)
+            if stop_when is not None and stop_when(iteration, None, best):
+                break
         temp *= cooling
+        if _phase:
+            _t["step"] += _clock() - _p0
+    if _phase:
+        total = sum(_t.values())
+        print({k: f"{v:.2f}s ({v/total*100:.0f}%)" for k, v in _t.items()}, flush=True)
     if best < current:
+        best_schedule = dict(initial or {})
+        for block, chain in accepted_log[:best_length]:
+            if chain is None:
+                best_schedule.pop(block, None)
+            else:
+                best_schedule[block] = chain
         state.set_schedule(best_schedule)
+    else:
+        best_schedule = dict(schedule)
     return best_schedule, best
 
 

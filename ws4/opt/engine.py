@@ -161,11 +161,12 @@ def _apply_thread_limit(threads: int) -> None:
     threadpoolctl.threadpool_limits(limits=max(1, threads))
 
 
-_MAX_ROTATIONS = 3
-_MAX_CHAINS = 320
-_CHAIN_STEP = 10
-_FRONTIER_CAP = 80
-_ROTATION_SEEDS = 12
+_MAX_ROTATIONS = 4
+_MAX_CHAINS = 400
+_CHAIN_STEP = 20
+_FRONTIER_CAP = 150
+_ROTATION_SEEDS = 40
+_MAX_SINGLE = 200
 
 
 @dataclass
@@ -672,8 +673,11 @@ class Optimizer:
                 continue
             single.extend([((label, year),) for year in range(start, stop + 1)])
         single.sort(key=lambda chain: chain[0][1])
+        if len(single) > _MAX_SINGLE:
+            stride = len(single) / _MAX_SINGLE
+            single = [single[int(index * stride)] for index in range(_MAX_SINGLE)]
         if rotations <= 1 or not single:
-            return single[:_MAX_CHAINS]
+            return single
         # Later rotations: seed from a sample of first-rotation years and step by the period,
         # so every operable age is a first-rotation candidate while the list stays bounded.
         stride = max(1, len(single) // _ROTATION_SEEDS)
@@ -703,7 +707,11 @@ class Optimizer:
             frontier = next_frontier[:_FRONTIER_CAP]
             if not frontier:
                 break
-        return (single + multi)[:_MAX_CHAINS]
+        combined = single + multi
+        if len(combined) > _MAX_CHAINS:
+            stride = len(combined) / _MAX_CHAINS
+            combined = [combined[int(index * stride)] for index in range(_MAX_CHAINS)]
+        return combined
 
     def _schedule_frame(self, schedule: Schedule) -> pd.DataFrame:
         """Render a schedule as a DataFrame (one row per treatment event)."""
