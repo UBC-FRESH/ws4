@@ -79,6 +79,8 @@ authority on mechanism; the how-to guides are the authority on tasks, and the gu
      - Process-conditioned evaluation of a block-level harvest schedule.
    * - :doc:`ecosystem-dataset`
      - Load a compiled dataset into the process engine and run a schedule.
+   * - :doc:`ecosystem-restart`
+     - Write a realized cohort state back as a compiled dataset for a later optimization.
    * - :doc:`process-search`
      - Deterministic candidate ranking over process-conditioned schedules.
    * - :doc:`schedule-grammar`
@@ -177,6 +179,7 @@ authority on mechanism; the how-to guides are the authority on tasks, and the gu
    ecosystem-management
    ecosystem-evaluation
    ecosystem-dataset
+   ecosystem-restart
    process-search
    schedule-grammar
    process-optimization
