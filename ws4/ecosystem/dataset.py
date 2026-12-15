@@ -36,6 +36,7 @@ from .process import Process
 from .regeneration import RegenerationConfig
 from .state import CohortState, StateSchema
 from .succession import SuccessionConfig
+from .treatments import CompiledTreatments
 
 if TYPE_CHECKING:
     from ..opt.process_optimization import ProcessOptimizationResult
@@ -435,6 +436,9 @@ class ProcessDataset:
     fragment_grid : numpy.ndarray, FragmentSupport, or None
         Optional single-valued fragment raster or area-weighted support grid. Every dataset
         fragment must appear at least once.
+    treatments : CompiledTreatments or None
+        Compiled treatment and product definitions, read from the dataset's ``treatments`` and
+        ``products`` tables.
     """
 
     dataset_dir: Path
@@ -449,6 +453,7 @@ class ProcessDataset:
     topology: Path | None
     edges: tuple[FireEdge, ...]
     fragment_grid: np.ndarray | FragmentSupport | None = None
+    treatments: CompiledTreatments | None = None
 
     @classmethod
     def from_directory(
@@ -570,6 +575,9 @@ class ProcessDataset:
             "treatments",
             ("track_id", "begin", "end", "treatment", "new_track"),
         )
+        products = _read_table(
+            directory, "products", ("track_id", "treatment", "label", "curve_id")
+        )
         curve_ids, labels = _curve_ids(features, tracks, volume_label)
         try:
             track_curves = track_age_volume_curves_from_frame(curves, curve_ids)
@@ -667,6 +675,7 @@ class ProcessDataset:
             merchantable_fraction=1.0,
             track_age_volume_curves=track_curves,
         )
+        compiled = CompiledTreatments.from_tables(treatments, products, curves)
         landis_config = _landis_config(species_traits)
         ordered_blocks = {
             block: tuple(sorted(values)) for block, values in sorted(block_fragments.items())
@@ -699,6 +708,7 @@ class ProcessDataset:
             topology=topology_path,
             edges=edges,
             fragment_grid=fragment_grid,
+            treatments=compiled,
         )
 
     def write_fragment_support(self, path: Path | None = None) -> Path:
@@ -935,6 +945,7 @@ class ProcessDataset:
             targets=targets,
             harvest_fraction=harvest_fraction,
             track_transitions=self.track_transitions,
+            treatments=self.treatments,
             scenario_id=scenario_id,
             seed=seed,
         )

@@ -79,11 +79,34 @@ def annual_unique_area(events: Iterable[Event], fragment_areas: Mapping[int, flo
     return float(sum(float(fragment_areas.get(fragment, 0.0)) for fragment in fragments))
 
 
-def partial_burned_area(events: Iterable[Event], fragment_areas: Mapping[int, float]) -> float:
-    """Return the area actually burned inside the fragments the fire events touch.
+def burned_share_by_fragment(events: Iterable[Event]) -> dict[int, float]:
+    """Return the burned share of each fragment the fire events touch.
 
     A fragment that receives several events in one year burns the combined share
     ``1 - product(1 - mortality)``, which is the rule the batch fire transition applies.
+
+    Parameters
+    ----------
+    events : iterable of Event
+        The events of one year.
+
+    Returns
+    -------
+    dict of int to float
+        The burned share in [0, 1] of each fragment that carries a mortality fraction.
+    """
+    survival: dict[int, float] = {}
+    for event in fire_events(events):
+        if event.magnitude is None:
+            continue
+        mortality = min(1.0, max(0.0, float(event.magnitude)))
+        for fragment in event.fragment_ids:
+            survival[fragment] = survival.get(fragment, 1.0) * (1.0 - mortality)
+    return {fragment: 1.0 - share for fragment, share in survival.items()}
+
+
+def partial_burned_area(events: Iterable[Event], fragment_areas: Mapping[int, float]) -> float:
+    """Return the area actually burned inside the fragments the fire events touch.
 
     Parameters
     ----------
@@ -97,17 +120,10 @@ def partial_burned_area(events: Iterable[Event], fragment_areas: Mapping[int, fl
     float
         The burned area in hectares. It never exceeds the annual unique area.
     """
-    survival: dict[int, float] = {}
-    for event in fire_events(events):
-        if event.magnitude is None:
-            continue
-        mortality = min(1.0, max(0.0, float(event.magnitude)))
-        for fragment in event.fragment_ids:
-            survival[fragment] = survival.get(fragment, 1.0) * (1.0 - mortality)
     return float(
         sum(
-            float(fragment_areas.get(fragment, 0.0)) * (1.0 - share)
-            for fragment, share in survival.items()
+            float(fragment_areas.get(fragment, 0.0)) * share
+            for fragment, share in burned_share_by_fragment(events).items()
         )
     )
 

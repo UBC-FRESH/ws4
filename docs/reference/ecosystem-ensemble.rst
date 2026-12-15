@@ -20,7 +20,10 @@ Each year records:
 - ``fire.burned_area_ha_event_sum``, ``fire.burned_area_ha_annual_unique``,
   ``fire.burned_area_ha_partial``, ``fire.burned_area_ha_cumulative_annual``,
   ``fire.burned_area_ha_footprint``;
-- ``succession.count``, ``salvage.count``, ``regeneration.count``;
+- ``succession.count``, ``salvage.count``, ``salvage.volume_m3``, ``regeneration.count``;
+- ``mortality.volume_m3``, ``salvage.volume_m3``, and one account per compiled product label.
+  Harvested volume is read from the dataset's own product accounts; the process path does not
+  aggregate them, because a dataset may report the same volume under more than one label.
 - ``state.biomass_t``, ``state.fuel_t``, ``state.snag_t``;
 - ``bridge.volume_m3``.
 

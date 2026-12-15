@@ -17,9 +17,10 @@ from typing import Final
 import pandas as pd
 
 from ..schedule import period_alias_error
-from .events import Event
+from .events import Attribute, Event
 from .process import DecisionSource, ProcessContext
 from .state import CohortState
+from .treatments import CompiledTreatments
 
 MANAGEMENT_PROCESS_ID: Final[str] = "management"
 MANAGEMENT_SOURCE: Final[str] = "ws4.ecosystem.management"
@@ -159,6 +160,10 @@ class ScheduleSource(DecisionSource):
     track_transitions : mapping of (int, str) to int, optional
         Compiled ``(source_track, treatment)`` to target track transitions. Newly created
         cohorts take the target track; survivors keep the source track.
+    treatments : CompiledTreatments or None, optional
+        Compiled treatment and product definitions. When given, a harvest applies only to the
+        cohorts whose track offers the treatment, takes the compiled target track and age, and
+        reports the product values it makes on the pre-treatment state.
     batch : bool, optional
         Emit one event per treatment and year instead of one event per fragment (default
         True). The batch event names its blocks and applies the harvest in one vectorized
@@ -177,6 +182,7 @@ class ScheduleSource(DecisionSource):
     scenario_id: str = "management"
     track_transitions: Mapping[tuple[int, str], int] = field(default_factory=dict)
     batch: bool = True
+    treatments: CompiledTreatments | None = None
 
     process_id: str = MANAGEMENT_PROCESS_ID
     phases: tuple[str, ...] = ("treatment",)
@@ -235,6 +241,44 @@ class ScheduleSource(DecisionSource):
         if unknown:
             raise ManagementError(f"schedule blocks have no fragment mapping: {unknown}")
 
+    def _harvest_event_parts(
+        self, state: CohortState, treatment: str, fragments: Sequence[int]
+    ) -> tuple[float, tuple[Attribute, ...]]:
+        """Return the harvested area and the attributes of one harvest event.
+
+        With compiled treatment definitions the area is the area of the cohorts the treatment
+        actually acts on, and the attributes carry the product values and the areas the
+        treatment scheduled, harvested, skipped, and applied outside its compiled age window.
+        Without them the area is the area of the fragments the event covers.
+
+        Parameters
+        ----------
+        state : CohortState
+            The pre-treatment cohort state.
+        treatment : str
+            The treatment name.
+        fragments : sequence of int
+            The fragments the event covers.
+
+        Returns
+        -------
+        tuple of (float, tuple of Attribute)
+            The harvested area in hectares and the event attributes.
+        """
+        attributes: list[Attribute] = [
+            ("treatment", treatment),
+            ("harvest_fraction", self.harvest_fraction),
+        ]
+        if self.treatments is None:
+            area = float(sum(state.fragment_areas[fragment] for fragment in fragments))
+            return area, tuple(attributes)
+        products, areas = self.treatments.harvest_report(
+            state, fragments, treatment, self.harvest_fraction
+        )
+        attributes.extend((label, float(value)) for label, value in sorted(products.items()))
+        attributes.extend((name, float(value)) for name, value in sorted(areas.items()))
+        return float(areas["harvested_area_ha"]), tuple(attributes)
+
     def events(self, state: CohortState, context: ProcessContext) -> tuple[Event, ...]:
         """Emit harvest events scheduled for the current offset.
 
@@ -263,11 +307,10 @@ class ScheduleSource(DecisionSource):
                 if event_id in existing:
                     continue
                 ordered = tuple(sorted(blocks))
-                area = sum(
-                    state.fragment_areas[fragment]
-                    for block in ordered
-                    for fragment in self.block_fragments[block]
-                )
+                covered = [
+                    fragment for block in ordered for fragment in self.block_fragments[block]
+                ]
+                area, attributes = self._harvest_event_parts(state, treatment, covered)
                 events.append(
                     Event(
                         event_id=event_id,
@@ -280,11 +323,7 @@ class ScheduleSource(DecisionSource):
                         scenario_id=context.scenario_id,
                         block_ids=ordered,
                         area_ha=area,
-                        attributes=(
-                            ("batch", True),
-                            ("treatment", treatment),
-                            ("harvest_fraction", self.harvest_fraction),
-                        ),
+                        attributes=(("batch", True), *attributes),
                     )
                 )
             return tuple(events)
@@ -297,6 +336,7 @@ class ScheduleSource(DecisionSource):
                     event_id = f"harvest-{context.year}-{block}-{fragment}"
                     if event_id in existing:
                         continue
+                    area, attributes = self._harvest_event_parts(state, treatment, [fragment])
                     events.append(
                         Event(
                             event_id=event_id,
@@ -309,10 +349,8 @@ class ScheduleSource(DecisionSource):
                             scenario_id=context.scenario_id,
                             fragment_ids=(fragment,),
                             block_ids=(block,),
-                            attributes=(
-                                ("treatment", treatment),
-                                ("harvest_fraction", self.harvest_fraction),
-                            ),
+                            area_ha=area,
+                            attributes=attributes,
                         )
                     )
         return tuple(events)
@@ -355,12 +393,25 @@ class ScheduleSource(DecisionSource):
         group = frame.loc[mask]
         if group.empty:
             return state
+        if self.treatments is not None:
+            if not has_track:
+                raise ManagementError("compiled treatments need cohort track ids")
+            offered = [
+                self.treatments.offers(_track_key(value) if pd.notna(value) else 0, treatment)
+                for value in group["track_id"].tolist()
+            ]
+            group = group.loc[
+                [index for index, flag in zip(group.index, offered, strict=True) if flag]
+            ]
+            if group.empty:
+                return state
         removed = group["area_fraction"].astype(float) * fraction
         survivor = group["area_fraction"].astype(float) - removed
         frame.loc[group.index, "area_fraction"] = survivor
         drop = group.index[survivor <= FRACTION_TOLERANCE]
         new = group.loc[removed > FRACTION_TOLERANCE].copy()
         if not new.empty:
+            source_ages = [int(value) for value in new["age"].tolist()]
             new["age"] = 0
             new["area_fraction"] = removed.loc[new.index]
             new["biomass_t_ha"] = 0.0
@@ -368,12 +419,29 @@ class ScheduleSource(DecisionSource):
             new["snag_t_ha"] = 0.0
             new["attributes_json"] = "{}"
             if has_track:
-                source_tracks = new["track_id"].map(
-                    lambda value: _track_key(value) if pd.notna(value) else 0
-                )
-                new["track_id"] = source_tracks.map(
-                    lambda track: self.track_transitions.get((int(track), treatment), int(track))
-                )
+                source_tracks = [
+                    _track_key(value) if pd.notna(value) else 0
+                    for value in new["track_id"].tolist()
+                ]
+                if self.treatments is not None:
+                    definitions = [
+                        self.treatments.definition(track, treatment) for track in source_tracks
+                    ]
+                    new["track_id"] = [
+                        definition.new_track if definition is not None else track
+                        for track, definition in zip(source_tracks, definitions, strict=True)
+                    ]
+                    new["age"] = [
+                        age + definition.new_offset
+                        if definition is not None and definition.relative
+                        else (definition.new_offset if definition is not None else 0)
+                        for age, definition in zip(source_ages, definitions, strict=True)
+                    ]
+                else:
+                    new["track_id"] = [
+                        self.track_transitions.get((track, treatment), track)
+                        for track in source_tracks
+                    ]
             maximum = group.groupby("fragment_id")["cohort_id"].max()
             new["cohort_id"] = (
                 new.groupby("fragment_id").cumcount() + new["fragment_id"].map(maximum) + 1

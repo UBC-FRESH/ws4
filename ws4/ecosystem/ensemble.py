@@ -18,7 +18,7 @@ import pandas as pd
 
 from ..opt.objective import Target
 from .bridge import SpeciesVolumeBridge, VolumeBridgeConfig
-from .burned_area import BurnedAreaLedger
+from .burned_area import BurnedAreaLedger, burned_share_by_fragment
 from .events import Event
 from .executor import Executor
 from .fire import (
@@ -340,6 +340,18 @@ def run_process_scenario(
     ledger = BurnedAreaLedger(state.fragment_areas)
     rows: list[dict[str, object]] = []
 
+    def fragment_volumes(current: CohortState) -> dict[int, float]:
+        """Return the standing volume of each fragment."""
+        table = bridge.table(current)
+        if table.empty:
+            return {}
+        return {
+            int(str(fragment)): float(volume)
+            for fragment, volume in zip(table["fragment_id"], table["volume_m3"], strict=True)
+        }
+
+    previous_volumes = fragment_volumes(state)
+
     def on_year(year: int, current: CohortState, events: Sequence[Event]) -> None:
         mortality = sum(
             float(event.area_ha) * float(event.magnitude)
@@ -354,18 +366,36 @@ def run_process_scenario(
             event_type: sum(1 for event in events if event.event_type == event_type)
             for event_type in ("fire", "succession", "salvage", "regeneration")
         }
+        products: dict[str, float] = {}
+        salvage_volume = 0.0
+        for event in events:
+            if event.event_type == "harvest":
+                for key, value in event.attributes:
+                    if key.startswith("product.") and isinstance(value, (int, float)):
+                        products[key] = products.get(key, 0.0) + float(value)
+            elif event.event_type == "salvage" and event.magnitude is not None:
+                salvage_volume += float(event.magnitude)
+        shares = burned_share_by_fragment(events)
+        mortality_volume = sum(
+            previous_volumes.get(fragment, 0.0) * share for fragment, share in shares.items()
+        )
         values: dict[str, float] = {
             "fire.count": float(counts["fire"]),
             "fire.mortality_area_ha": mortality,
             "succession.count": float(counts["succession"]),
             "salvage.count": float(counts["salvage"]),
+            "salvage.volume_m3": salvage_volume,
             "regeneration.count": float(counts["regeneration"]),
             "state.biomass_t": totals["biomass_t"],
             "state.fuel_t": totals["fuel_t"],
             "state.snag_t": totals["snag_t"],
             "bridge.volume_m3": volume,
+            "mortality.volume_m3": mortality_volume,
         }
+        values.update(products)
         values.update(ledger.year(events))
+        previous_volumes.clear()
+        previous_volumes.update(fragment_volumes(current))
         for account, value in values.items():
             rows.append({"offset": year, "account": account, "value": float(value)})
 

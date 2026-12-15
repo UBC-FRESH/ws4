@@ -37,6 +37,7 @@ from .process import Process
 from .regeneration import RegenerationConfig
 from .state import CohortState
 from .succession import SuccessionConfig
+from .treatments import CompiledTreatments
 
 PROCESS_EVALUATION_VERSION: Final[str] = "ws4.process-evaluation.v1"
 
@@ -267,8 +268,13 @@ def _accounts(
         "harvest.count_total": float(len(harvest)),
         "harvest.area_ha_total": float(harvest_area),
         "salvage.count_total": _value_total(result.values, "salvage.count"),
+        "salvage.volume_m3_total": _value_total(result.values, "salvage.volume_m3"),
+        "mortality.volume_m3_total": _value_total(result.values, "mortality.volume_m3"),
         "regeneration.count_total": _value_total(result.values, "regeneration.count"),
     }
+    for account in sorted({str(name) for name in result.values["account"]}):
+        if account.startswith("product."):
+            values[account] = _value_total(result.values, account)
     return pd.DataFrame(
         [
             {"offset": final_offset, "account": account, "value": value}
@@ -370,6 +376,7 @@ def evaluate_process_schedule(
     targets: Sequence[Target] = (),
     harvest_fraction: float = 1.0,
     track_transitions: Mapping[tuple[int, str], int] | None = None,
+    treatments: CompiledTreatments | None = None,
     scenario_id: str = "process-schedule",
     seed: int = 0,
 ) -> ProcessScheduleEvaluation:
@@ -407,6 +414,9 @@ def evaluate_process_schedule(
     track_transitions : mapping of (int, str) to int or None, optional
         Compiled ``(source_track, treatment)`` to target track transitions. Newly created
         cohorts take the target track.
+    treatments : CompiledTreatments or None, optional
+        Compiled treatment and product definitions. When given, a harvest applies only where
+        the track offers the treatment and reports the products it makes.
     scenario_id : str, optional
         Scenario id stamped on events (default ``process-schedule``).
     seed : int, optional
@@ -433,6 +443,7 @@ def evaluate_process_schedule(
         block_fragments,
         harvest_fraction=harvest_fraction,
         track_transitions=track_transitions or {},
+        treatments=treatments,
         scenario_id=scenario_id,
     )
     bridge_config = bridge or VolumeBridgeConfig()
