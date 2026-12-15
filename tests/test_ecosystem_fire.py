@@ -492,3 +492,19 @@ def test_crown_fraction_account_is_area_weighted() -> None:
         result.accounts["account"] == "fire.crown_fraction_area_weighted", "value"
     ]
     assert float(account.iloc[0]) == pytest.approx(expected)
+
+
+def test_the_fuel_cache_follows_the_frame_content_not_its_identity() -> None:
+    """Editing a frame in place invalidates the cached fuel of a fire process."""
+    _, state, edges = synthetic_grid(1, 2)
+    process = FireProcess(
+        FireConfig(ignition_rate_per_fragment_year=0.0), edges, RandomTape(1), "s"
+    )
+
+    before = dict(process._fuel_values(state))
+    frame = state.cohorts
+    frame["fuel_t_ha"] = frame["fuel_t_ha"].astype(float) * 0.0
+    after = process._fuel_values(state)
+
+    assert any(value > 0.0 for value in before.values())
+    assert all(value == 0.0 for value in after.values())

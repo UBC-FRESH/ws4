@@ -346,7 +346,7 @@ class FireProcess:
         self.config = config
         self.tape = tape
         self.scenario_id = scenario_id
-        self._fuel_key: int | None = None
+        self._fuel_key: tuple[int, int, int] | None = None
         self._fuel_cache: dict[int, float] = {}
         self._neighbors: dict[int, tuple[FireEdge, ...]] = {}
         for edge in edges:
@@ -809,8 +809,29 @@ class FireProcess:
         return min(1.0, max(0.0, probability))
 
     def _fuel_values(self, state: CohortState) -> dict[int, float]:
-        """Return (and cache) fragment fuel for the current cohort frame."""
-        key = id(state.cohorts)
+        """Return fragment fuel for the current cohort frame.
+
+        The cache is keyed by the content of the columns the aggregate reads, not by the identity
+        of the frame. A Python object id is reused after garbage collection, so an id-keyed cache
+        can return the fuel of a state that no longer exists, which silently suppresses ignitions
+        and spread.
+
+        Parameters
+        ----------
+        state : CohortState
+            The current cohort state.
+
+        Returns
+        -------
+        dict of int to float
+            The area-weighted fuel of each fragment.
+        """
+        frame = state.cohorts
+        key = (
+            hash(frame["fragment_id"].to_numpy().tobytes()),
+            hash(frame["area_fraction"].to_numpy().tobytes()),
+            hash(frame["fuel_t_ha"].to_numpy().tobytes()),
+        )
         if key != self._fuel_key:
             self._fuel_key = key
             self._fuel_cache = self._fragment_values(state, "fuel_t_ha")
