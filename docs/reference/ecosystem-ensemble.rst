@@ -16,7 +16,10 @@ Metrics
 
 Each year records:
 
-- ``fire.count``, ``fire.burned_area_ha``, ``fire.mortality_area_ha``;
+- ``fire.count``, ``fire.mortality_area_ha``;
+- ``fire.burned_area_ha_event_sum``, ``fire.burned_area_ha_annual_unique``,
+  ``fire.burned_area_ha_partial``, ``fire.burned_area_ha_cumulative_annual``,
+  ``fire.burned_area_ha_footprint``;
 - ``succession.count``, ``salvage.count``, ``regeneration.count``;
 - ``state.biomass_t``, ``state.fuel_t``, ``state.snag_t``;
 - ``bridge.volume_m3``.

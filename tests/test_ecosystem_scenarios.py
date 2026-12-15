@@ -370,7 +370,7 @@ def test_fire_evaluator_runs_scenarios_without_mutating_the_initial_state() -> N
     scenarios = ScenarioSet.from_seeds([1, 2])
     evaluator = fire_evaluator(state, edges, 5)
     target = Target(
-        "fire.burned_area_ha",
+        "fire.burned_area_ha_annual_unique",
         period=5,
         maximum=100.0,
         max_weight=1.0,

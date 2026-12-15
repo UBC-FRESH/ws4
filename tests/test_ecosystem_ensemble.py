@@ -38,7 +38,7 @@ def test_one_scenario_writes_process_metrics() -> None:
 
     assert set(result.values["account"]) >= {
         "fire.count",
-        "fire.burned_area_ha",
+        "fire.burned_area_ha_annual_unique",
         "state.biomass_t",
         "bridge.volume_m3",
     }
@@ -52,7 +52,11 @@ def test_ensemble_risk_aggregation_and_write(tmp_path: Path) -> None:
         (Scenario("low", 5, weight=1.0), Scenario("high", 6, weight=3.0)),
         name="process-test",
     )
-    targets = (Target(account="fire.burned_area_ha", period=1, minimum=0.0, aggregation="mean"),)
+    targets = (
+        Target(
+            account="fire.burned_area_ha_annual_unique", period=1, minimum=0.0, aggregation="mean"
+        ),
+    )
 
     result = run_process_ensemble(state, edges, _config(), scenarios, targets)
     result.write(tmp_path / "ensemble")
@@ -127,7 +131,9 @@ def test_ensemble_fire_regime_matches_annual_burned_area() -> None:
     assert set(summaries) == {"one", "two"}
     for scenario in result.scenarios:
         burned = float(
-            scenario.values.loc[scenario.values["account"] == "fire.burned_area_ha", "value"].sum()
+            scenario.values.loc[
+                scenario.values["account"] == "fire.burned_area_ha_event_sum", "value"
+            ].sum()
         )
         assert summaries[scenario.scenario_id].total_burned_ha == pytest.approx(burned)
         payload = summaries[scenario.scenario_id].to_dict()

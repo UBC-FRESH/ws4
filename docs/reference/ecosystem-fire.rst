@@ -98,10 +98,20 @@ account is auditable even after the state changes.
 Accounts
 --------
 
-A run writes account rows with ``year``, ``account``, and ``value``:
+A run writes account rows with ``year``, ``account``, and ``value``. A fire event carries the
+full area of the fragment it touches, so the burned-area accounts are named for what they
+count: ``fire.burned_area_ha_event_sum`` sums the event areas, ``fire.burned_area_ha_annual_unique``
+counts each fragment once in the year, ``fire.burned_area_ha_partial`` counts the area actually
+burned inside those fragments, ``fire.burned_area_ha_cumulative_annual`` is the running sum of the
+annual unique area, and ``fire.burned_area_ha_footprint`` is the area of the fragments burned in
+any year so far:
 
 - ``fire.count``
-- ``fire.burned_area_ha``
+- ``fire.burned_area_ha_event_sum``
+- ``fire.burned_area_ha_annual_unique``
+- ``fire.burned_area_ha_partial``
+- ``fire.burned_area_ha_cumulative_annual``
+- ``fire.burned_area_ha_footprint``
 - ``fire.mortality_area_ha``
 - ``fire.severity_area_weighted``
 - ``fire.killed_biomass_t``

@@ -157,7 +157,7 @@ Sample-average approximation
    evaluator = fire_evaluator(state, edges, 10)
    targets = [
        Target(
-           "fire.burned_area_ha",
+           "fire.burned_area_ha_annual_unique",
            period=10,
            maximum=50.0,
            max_weight=1.0,

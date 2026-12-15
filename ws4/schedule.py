@@ -23,6 +23,24 @@ SCHEDULE_OFFSET_COLUMN = "offset"
 SCHEDULE_PERIOD_ALIAS = "period"
 
 
+def period_alias_error() -> str:
+    """Return the message for a schedule keyed by the accounting column ``period``.
+
+    Returns
+    -------
+    str
+        The message, which names the accepted column, the conversion a caller has to make, and
+        the case the conversion cannot express.
+    """
+    return (
+        "schedule uses the accounting column 'period'; schedules are keyed by 'offset', "
+        "the number of years after the start of the simulation, where offset 0 is year 1. "
+        "Period 0 is the zero-length pre-simulation snapshot and is not a treatment slot. "
+        "Convert the column before loading with offset = period - 1; a row with period 0 has "
+        "no treatment slot to convert."
+    )
+
+
 def schedule_offset_frame(frame: pd.DataFrame) -> pd.DataFrame:
     """Return a schedule frame keyed by the canonical ``offset`` column.
 
@@ -43,12 +61,7 @@ def schedule_offset_frame(frame: pd.DataFrame) -> pd.DataFrame:
         or when an offset is negative.
     """
     if SCHEDULE_PERIOD_ALIAS in frame.columns and SCHEDULE_OFFSET_COLUMN not in frame.columns:
-        raise ValueError(
-            "schedule uses the accounting column 'period'; schedules are keyed by "
-            "'offset', the number of years after the start of the simulation, where "
-            "offset 0 is year 1. Period 0 is the zero-length pre-simulation snapshot "
-            "and is not a treatment slot."
-        )
+        raise ValueError(period_alias_error())
     if SCHEDULE_OFFSET_COLUMN not in frame.columns:
         raise ValueError("schedule is missing the required 'offset' column")
     result = frame.copy()
