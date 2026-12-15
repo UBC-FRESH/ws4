@@ -18,6 +18,8 @@ import pandas as pd
 
 from ..opt.objective import Target
 from .bridge import SpeciesVolumeBridge, VolumeBridgeConfig
+from .burned_area import BurnedAreaLedger
+from .events import Event
 from .executor import Executor
 from .fire import (
     FireConfig,
@@ -335,34 +337,35 @@ def run_process_scenario(
         sources.append(config.management)
     sources.extend((SalvageProcessSource(salvage), regeneration))
     bridge = SpeciesVolumeBridge(config.bridge)
+    ledger = BurnedAreaLedger(state.fragment_areas)
     rows: list[dict[str, object]] = []
 
-    def on_year(year: int, current: CohortState, events: Sequence[object]) -> None:
-        fires = [event for event in events if getattr(event, "event_type", "") == "fire"]
-        burned = sum(float(getattr(event, "area_ha", 0.0) or 0.0) for event in fires)
+    def on_year(year: int, current: CohortState, events: Sequence[Event]) -> None:
         mortality = sum(
-            float(getattr(event, "area_ha", 0.0) or 0.0)
-            * float(getattr(event, "magnitude", 0.0) or 0.0)
-            for event in fires
+            float(event.area_ha) * float(event.magnitude)
+            for event in events
+            if event.event_type == "fire"
+            and event.area_ha is not None
+            and event.magnitude is not None
         )
         totals = _totals(current)
         volume = float(bridge.table(current)["volume_m3"].sum())
         counts = {
-            event_type: sum(1 for event in events if getattr(event, "event_type", "") == event_type)
+            event_type: sum(1 for event in events if event.event_type == event_type)
             for event_type in ("fire", "succession", "salvage", "regeneration")
         }
-        values = {
-            "fire.count": counts["fire"],
-            "fire.burned_area_ha": burned,
+        values: dict[str, float] = {
+            "fire.count": float(counts["fire"]),
             "fire.mortality_area_ha": mortality,
-            "succession.count": counts["succession"],
-            "salvage.count": counts["salvage"],
-            "regeneration.count": counts["regeneration"],
+            "succession.count": float(counts["succession"]),
+            "salvage.count": float(counts["salvage"]),
+            "regeneration.count": float(counts["regeneration"]),
             "state.biomass_t": totals["biomass_t"],
             "state.fuel_t": totals["fuel_t"],
             "state.snag_t": totals["snag_t"],
             "bridge.volume_m3": volume,
         }
+        values.update(ledger.year(events))
         for account, value in values.items():
             rows.append({"offset": year, "account": account, "value": float(value)})
 

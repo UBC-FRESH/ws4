@@ -16,6 +16,7 @@ from typing import Final
 
 import pandas as pd
 
+from ..schedule import period_alias_error
 from .events import Event
 from .process import DecisionSource, ProcessContext
 from .state import CohortState
@@ -77,6 +78,8 @@ def load_schedule(path: str | Path) -> dict[int, tuple[tuple[str, int], ...]]:
     required = {"block_id", "treatment", "offset"}
     missing = required - set(frame.columns)
     if missing:
+        if missing == {"offset"} and "period" in frame.columns:
+            raise ManagementError(period_alias_error())
         raise ManagementError(f"schedule is missing: {', '.join(sorted(missing))}")
     grouped: dict[int, list[tuple[str, int]]] = {}
     for row in frame.itertuples(index=False):

@@ -92,9 +92,9 @@ def test_optimization_accepts_a_growth_fire_source() -> None:
 
     assert isinstance(result, ProcessOptimizationResult)
     values = result.best.evaluation.values
-    assert float(values.loc[values["account"] == "fire.burned_area_ha", "value"].sum()) == (
-        pytest.approx(5.0)
-    )
+    assert float(
+        values.loc[values["account"] == "fire.burned_area_ha_event_sum", "value"].sum()
+    ) == (pytest.approx(5.0))
 
 
 def test_optimization_is_deterministic() -> None:

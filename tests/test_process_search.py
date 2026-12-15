@@ -171,7 +171,7 @@ def test_candidate_search_accepts_a_growth_fire_source() -> None:
         str(row.account): float(str(row.value))
         for row in with_source.best.evaluation.accounts.itertuples(index=False)
     }
-    assert accounts["fire.burned_area_ha_total"] == pytest.approx(5.0)
+    assert accounts["fire.burned_area_ha_event_sum_total"] == pytest.approx(5.0)
     assert accounts["state.biomass_t"] == pytest.approx(8840.0)
 
 

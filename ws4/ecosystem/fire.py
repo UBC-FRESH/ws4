@@ -14,7 +14,7 @@ import heapq
 import json
 import math
 from collections import deque
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Final
@@ -25,6 +25,7 @@ from ws4.fire import FireFuelError, fbp_crown_fire
 from ws4.fire.behavior import classify_fire_behaviour
 from ws4.fire.growth import directional_ros, effective_wind, length_to_breadth
 
+from .burned_area import EVENT_SUM_ACCOUNT, BurnedAreaLedger
 from .events import Event
 from .executor import Executor
 from .log import EventLog, EventLogMetadata
@@ -1309,6 +1310,7 @@ class FireRun:
             raise FireError("years must be a non-negative integer")
         rows: list[dict[str, object]] = []
         killed = [0.0]
+        ledger = BurnedAreaLedger(self.state.fragment_areas)
 
         def on_event(event: Event, before: CohortState, after: CohortState) -> None:
             if event.process_id == FIRE_PROCESS_ID and event.event_type == "fire":
@@ -1330,7 +1332,9 @@ class FireRun:
             )
             self._fires.extend(year_fires)
             self._salvage.extend(year_salvage)
-            rows.extend(self._account_rows(year, year_fires, year_salvage, killed[0]))
+            rows.extend(
+                self._account_rows(year, year_fires, year_salvage, killed[0], ledger.year(events))
+            )
             killed[0] = 0.0
 
         executor = Executor(
@@ -1357,9 +1361,10 @@ class FireRun:
         fires: Sequence[Event],
         salvage: Sequence[Event],
         killed_biomass: float,
+        burned: Mapping[str, float],
     ) -> list[dict[str, object]]:
         """Return the account rows of one year."""
-        burned_area = sum(float(event.area_ha) for event in fires if event.area_ha is not None)
+        burned_area = float(burned[EVENT_SUM_ACCOUNT])
         mortality_area = sum(
             float(event.area_ha) * float(event.magnitude)
             for event in fires
@@ -1388,9 +1393,13 @@ class FireRun:
             if (value := _attribute_number(event, "flame_length_m")) is not None
         ]
         totals = self._state_totals()
-        rows = [
+        burned_rows: list[dict[str, object]] = [
+            {"year": year, "account": account, "value": float(value)}
+            for account, value in sorted(burned.items())
+        ]
+        rows: list[dict[str, object]] = [
             {"year": year, "account": "fire.count", "value": float(len(fires))},
-            {"year": year, "account": "fire.burned_area_ha", "value": burned_area},
+            *burned_rows,
             {
                 "year": year,
                 "account": "fire.mortality_area_ha",

@@ -1176,7 +1176,7 @@ def optimize(
         None,
         "--initial-schedule",
         exists=True,
-        help="Schedule CSV (block_id,treatment,period) to start the search from",
+        help="Schedule CSV (block_id,treatment,offset) to start the search from",
     ),
     weights: Path | None = typer.Option(
         None,
@@ -3146,7 +3146,8 @@ def ecosystem_run_dataset(
         raise typer.BadParameter(str(error)) from error
     metadata = {
         "dataset": str(dataset),
-        "fragments": len(prepared.state.cohorts),
+        "fragments": int(prepared.state.cohorts["fragment_id"].nunique()),
+        "cohorts": len(prepared.state.cohorts),
         "blocks": len(prepared.block_fragments),
         "edges": len(prepared.edges),
         "volume_labels": list(prepared.volume_labels),
@@ -3177,6 +3178,7 @@ def ecosystem_run_dataset(
     table = Table(title="Process dataset run")
     table.add_row("dataset", str(dataset))
     table.add_row("fragments", str(metadata["fragments"]))
+    table.add_row("cohorts", str(metadata["cohorts"]))
     table.add_row("blocks", str(metadata["blocks"]))
     table.add_row("fire edges", str(len(prepared.edges)))
     table.add_row("volume labels", ", ".join(prepared.volume_labels))

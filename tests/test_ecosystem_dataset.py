@@ -286,7 +286,7 @@ def test_dataset_search_forwards_a_growth_fire_source(tmp_path: Path) -> None:
         str(row.account): float(str(row.value))
         for row in result.best.evaluation.accounts.itertuples(index=False)
     }
-    assert accounts["fire.burned_area_ha_total"] == pytest.approx(3.0)
+    assert accounts["fire.burned_area_ha_event_sum_total"] == pytest.approx(3.0)
 
 
 def test_dataset_optimize_forwards_a_growth_fire_source(tmp_path: Path) -> None:
@@ -306,9 +306,9 @@ def test_dataset_optimize_forwards_a_growth_fire_source(tmp_path: Path) -> None:
     )
 
     values = result.best.evaluation.values
-    assert float(values.loc[values["account"] == "fire.burned_area_ha", "value"].sum()) == (
-        pytest.approx(3.0)
-    )
+    assert float(
+        values.loc[values["account"] == "fire.burned_area_ha_event_sum", "value"].sum()
+    ) == (pytest.approx(3.0))
 
 
 def test_dataset_grammar_uses_compiled_treatment_windows(tmp_path: Path) -> None:

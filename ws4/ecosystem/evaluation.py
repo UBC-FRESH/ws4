@@ -23,6 +23,12 @@ import pandas as pd
 
 from ..opt.objective import Target, accumulates, objective, objective_terms
 from .bridge import SpeciesVolumeBridge, VolumeBridgeConfig
+from .burned_area import (
+    CUMULATIVE_ANNUAL_ACCOUNT,
+    EVENT_SUM_ACCOUNT,
+    FOOTPRINT_ACCOUNT,
+    PARTIAL_ACCOUNT,
+)
 from .ensemble import ProcessEnsembleConfig, ProcessScenarioResult, run_process_scenario
 from .fire import FireConfig, FireEdge
 from .log import EventLog
@@ -194,6 +200,27 @@ def _value_total(values: pd.DataFrame, account: str) -> float:
     return float(values.loc[values["account"] == account, "value"].sum())
 
 
+def _last_value(values: pd.DataFrame, account: str) -> float:
+    """Return the last offset's value of one account.
+
+    Parameters
+    ----------
+    values : pandas.DataFrame
+        Per-year metrics.
+    account : str
+        Account name.
+
+    Returns
+    -------
+    float
+        The value at the largest offset, or zero when the account is absent.
+    """
+    rows = values.loc[values["account"] == account] if not values.empty else values
+    if rows.empty:
+        return 0.0
+    return float(rows.sort_values("offset").iloc[-1]["value"])
+
+
 def _accounts(
     result: ProcessScenarioResult,
     *,
@@ -230,7 +257,12 @@ def _accounts(
         "state.fuel_t": totals["fuel_t"],
         "state.snag_t": totals["snag_t"],
         "bridge.volume_m3": volume,
-        "fire.burned_area_ha_total": _value_total(result.values, "fire.burned_area_ha"),
+        "fire.burned_area_ha_event_sum_total": _value_total(result.values, EVENT_SUM_ACCOUNT),
+        "fire.burned_area_ha_cumulative_annual_total": _last_value(
+            result.values, CUMULATIVE_ANNUAL_ACCOUNT
+        ),
+        "fire.burned_area_ha_partial_total": _value_total(result.values, PARTIAL_ACCOUNT),
+        "fire.burned_area_ha_footprint": _last_value(result.values, FOOTPRINT_ACCOUNT),
         "fire.count_total": _value_total(result.values, "fire.count"),
         "harvest.count_total": float(len(harvest)),
         "harvest.area_ha_total": float(harvest_area),

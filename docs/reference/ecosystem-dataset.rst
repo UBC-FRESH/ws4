@@ -26,7 +26,9 @@ The output directory contains:
 - ``process_evaluation.json``: final accounts and event counts.
 - ``process_evaluation_accounts.csv`` and ``process_evaluation_values.csv``.
 - ``process_events.json``: the replayable event log.
-- ``process_dataset.json``: the loaded fragment, block, curve, species, and seed metadata.
+- ``process_dataset.json``: the loaded fragment, cohort, block, curve, species, and seed
+  metadata. ``fragments`` counts the distinct fragments and ``cohorts`` counts the cohort
+  rows of the state.
 
 Assumptions
 -----------
