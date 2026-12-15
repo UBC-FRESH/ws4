@@ -95,6 +95,50 @@ phase ``treatment``, a parent link to the fire event, and the merchantable volum
 Applying the event removes the fragment's snags. The event log keeps the volume, so the
 account is auditable even after the state changes.
 
+Behaviour parameterization and regime calibration
+---------------------------------------------------
+
+The fire process has two independent inputs, and a run has to say which one a number came from.
+
+**Behaviour parameterization** is the FBP fuel type and the weather a fire burns under. It sets
+rate of spread, head fire intensity, and the directional edge-crossing rates. ``run-dataset``
+reads it from a documented FWI scenario table:
+
+.. code-block:: console
+
+   ws4 ecosystem run-dataset --dataset estate --schedule schedule.csv --output out --years 10 \
+     --fwi-scenarios fwi_scenarios.csv --fwi-scenario p90 --fbp-fuel-type C3
+
+The table carries ``scenario``, ``ffmc``, ``bui``, ``isi``, ``ws``, and ``fwi``; ``ws`` is read as
+the ten-metre wind speed in km/h, which is the unit the FBP layer takes. The parameterization is
+recorded in ``process_dataset.json`` under ``fire_behaviour``, and every fire event carries the
+fuel type and weather it burned under.
+
+**Regime calibration** is how often fires start and how large they get. It is set by
+``--ignition-rate`` and, when a historical sample is supplied, by ``--historical-fire-sizes``,
+``--target-ignition-rate``, ``--target-escape-probability``, and ``--empirical-burn-rate``. A
+behaviour parameterization does not calibrate a regime, and a calibrated regime does not change
+how a fire burns.
+
+What the process reads from the state
+---------------------------------------
+
+The realized fuel load of the target fragment scales the FBP-derived edge-crossing probability, so
+harvest, fire, and succession change what a later fire can reach: a fragment with no fuel is never
+reached. The FBP fuel type and the weather are global inputs and do not vary with the stand's age,
+species, or treatment.
+
+What the raster growth sources need
+-------------------------------------
+
+``ws4.ecosystem.growth_fire`` and ``ws4.ecosystem.estate_fire`` build raster fire-growth sources.
+They need a site grid and a fragment raster support, which the compiled dataset carries only when
+a ``fragment_support.npz`` sidecar is present; a compiled dataset without geometry cannot build
+either, and ``ProcessDataset.growth_fire_source`` says so rather than guessing. The FBP stand
+curves that ship with an instance are keyed by analysis unit, and the compiled ``fragments`` table
+carries no analysis-unit identifier, so those curves cannot be joined to fragments without a
+mapping.
+
 Accounts
 --------
 
