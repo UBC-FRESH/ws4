@@ -438,7 +438,13 @@ def _transition_frame(
     group["mBio"] = np.maximum(0.0, group["mBio"] - group["mAge"])
     group["mBio"] = np.minimum(group["mBio"], group["aNPPAct"])
     group["mortality"] = group["mBio"] + group["mAge"]
-    delta = np.trunc(group["aNPPAct"].to_numpy(dtype=float) - group["mortality"].to_numpy())
+    # ``aNPPAct`` is a rate per unit cohort area, while ``B`` and the mortality terms are the
+    # cohort's contribution to its site's mean biomass. Scaling the ANPP by the area share keeps
+    # a cohort's per-hectare growth independent of how much of the site it covers; without it a
+    # cohort covering a small share gains ``aNPPAct / area_fraction`` per hectare each year.
+    delta = np.trunc(
+        group["aNPPAct"].to_numpy(dtype=float) * weights - group["mortality"].to_numpy(dtype=float)
+    )
     biomass = np.maximum(0.0, group["B"].to_numpy(dtype=float) + delta)
     fuel_fraction = np.array(
         [config.traits(str(species)).fuel_fraction for species in group["species"]]
