@@ -63,11 +63,15 @@ from .ecosystem import (
     EventError,
     EventLog,
     FireConfig,
+    FireError,
+    FwiScenarioError,
     ManagementError,
     ProcessDataset,
     ProcessDatasetError,
     RegenerationConfig,
+    behaviour_from_scenario,
     load_ecosystem_package,
+    load_fwi_scenarios,
     load_schedule,
     validate_ecosystem_package,
 )
@@ -3006,6 +3010,27 @@ def ecosystem_run_dataset(
         "--batch-fire/--no-batch-fire",
         help="Aggregate fire mortality per year and apply it once.",
     ),
+    fwi_scenarios: Path | None = typer.Option(
+        None,
+        "--fwi-scenarios",
+        exists=True,
+        help="Documented FWI scenario CSV with scenario, ffmc, bui, isi, ws, fwi columns.",
+    ),
+    fwi_scenario: str = typer.Option(
+        "median", "--fwi-scenario", help="Scenario name to read from --fwi-scenarios."
+    ),
+    fbp_fuel_type: str = typer.Option(
+        "C2", "--fbp-fuel-type", help="FBP fuel type for the fire-behaviour path."
+    ),
+    wind_direction_deg: float = typer.Option(
+        270.0, "--wind-direction-deg", help="Direction the wind comes from, degrees."
+    ),
+    slope_percent: float = typer.Option(
+        0.0, "--slope-percent", help="Ground slope in percent for the behaviour path."
+    ),
+    aspect_deg: float = typer.Option(
+        0.0, "--aspect-deg", help="Slope aspect in degrees for the behaviour path."
+    ),
     fire_cell_ha: float = typer.Option(
         1.0, "--fire-cell-ha", help="Cell area for fire-size escape diagnostics, ha."
     ),
@@ -3052,6 +3077,27 @@ def ecosystem_run_dataset(
     json_output: bool = typer.Option(False, "--json", help="Emit a stable JSON summary."),
 ) -> None:
     """Run a schedule through the process engine directly from a compiled dataset."""
+    behaviour = None
+    if fwi_scenarios is not None:
+        try:
+            scenarios = load_fwi_scenarios(fwi_scenarios)
+        except FwiScenarioError as error:
+            raise typer.BadParameter(str(error)) from error
+        if fwi_scenario not in scenarios:
+            raise typer.BadParameter(
+                f"unknown FWI scenario {fwi_scenario!r}; the table has "
+                f"{', '.join(sorted(scenarios))}"
+            )
+        try:
+            behaviour = behaviour_from_scenario(
+                scenarios[fwi_scenario],
+                fuel_type=fbp_fuel_type,
+                wind_direction_deg=wind_direction_deg,
+                slope_percent=slope_percent,
+                aspect_deg=aspect_deg,
+            )
+        except FireError as error:
+            raise typer.BadParameter(str(error)) from error
     try:
         prepared = ProcessDataset.from_directory(
             dataset,
@@ -3074,6 +3120,7 @@ def ecosystem_run_dataset(
             fire=FireConfig(
                 ignition_rate_per_fragment_year=ignition_rate,
                 batch_fire=batch_fire,
+                behaviour=behaviour,
             ),
             regeneration=RegenerationConfig(
                 establishment_probability=establishment_probability,
@@ -3159,6 +3206,21 @@ def ecosystem_run_dataset(
         "batch_succession": batch_succession,
         "batch_fire": batch_fire,
         "fire_cell_ha": fire_cell_ha,
+        "fire_behaviour": (
+            None
+            if behaviour is None
+            else {
+                "fuel_type": behaviour.fuel_type,
+                "ffmc": behaviour.ffmc,
+                "bui": behaviour.bui,
+                "wind_kmh": behaviour.wind_kmh,
+                "wind_direction_deg": behaviour.wind_direction_deg,
+                "slope_percent": behaviour.slope_percent,
+                "aspect_deg": behaviour.aspect_deg,
+                "time_step_min": behaviour.time_step_min,
+                "fwi_scenario": fwi_scenario,
+            }
+        ),
         "historical_fire_sizes": (
             None if historical_fire_sizes is None else str(historical_fire_sizes)
         ),

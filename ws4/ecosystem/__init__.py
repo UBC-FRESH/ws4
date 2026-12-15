@@ -45,6 +45,12 @@ from .fire import (
     run_fire_demo,
     synthetic_grid,
 )
+from .fwi import (
+    FwiScenario,
+    FwiScenarioError,
+    behaviour_from_scenario,
+    load_fwi_scenarios,
+)
 from .growth_fire import (
     GrowthFireSource,
     SurvivalIgnition,
@@ -176,6 +182,8 @@ __all__ = [
     "FireProcess",
     "FireResult",
     "FireRun",
+    "FwiScenario",
+    "FwiScenarioError",
     "GrowthFireSource",
     "LandisBatchSuccessionProcess",
     "LandisError",
@@ -221,6 +229,7 @@ __all__ = [
     "SurvivalIgnition",
     "TapeError",
     "VolumeBridgeConfig",
+    "behaviour_from_scenario",
     "build_estate_fire_source",
     "build_growth_fire_source",
     "build_relative_fire_source",
@@ -240,6 +249,7 @@ __all__ = [
     "load_dataset_ecosystem",
     "load_ecosystem_package",
     "load_estate_grid",
+    "load_fwi_scenarios",
     "load_scenarios",
     "load_schedule",
     "package_fingerprint",
