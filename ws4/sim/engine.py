@@ -55,6 +55,17 @@ from ..spread.accounts import (
 from ..structure_habitat import StructureHabitatAccount
 from .curve import CurveTable
 from .kernels import HAVE_NUMBA, ProductKernel
+from .treatment_windows import (
+    ABSENT,
+    CONFLICT,
+    EQUIVALENT,
+    LEGACY,
+    OUTSIDE,
+    SINGLE,
+    STRICT,
+    TreatmentWindowError,
+    TreatmentWindows,
+)
 
 #: One routed product: year, block, product, volume, destination, and route.
 RouteEvent = tuple[int, int, str, float, str, Route | None]
@@ -77,10 +88,33 @@ class Simulator:
     ----------
     dataset_dir : Path
         A compiled matrix dataset directory.
+    treatment_eligibility : str, optional
+        ``strict`` (default) applies a treatment only when the fragment's pre-event age falls
+        inside a compiled window of its track's treatment and the eligible rows agree;
+        ``legacy`` applies the last compiled row of the key at any age.
     """
 
-    def __init__(self, dataset_dir: Path) -> None:
-        """Load the compiled dataset and initialize each fragment's offset age."""
+    def __init__(self, dataset_dir: Path, treatment_eligibility: str = STRICT) -> None:
+        """Load the compiled dataset and initialize each fragment's offset age.
+
+        Parameters
+        ----------
+        dataset_dir : Path
+            The compiled dataset directory.
+        treatment_eligibility : str, optional
+            ``strict`` (default) applies a treatment only when the fragment's pre-event age
+            falls inside a compiled window of its track's treatment and the eligible rows
+            agree. ``legacy`` applies the last compiled row of the key at any age, which is
+            the behaviour before `UBC-FRESH/ws4#1439` was fixed.
+
+        Raises
+        ------
+        ValueError
+            When the policy is unknown, or ``strict`` is asked of a table without age windows.
+        """
+        if treatment_eligibility not in (STRICT, LEGACY):
+            raise ValueError(f"treatment_eligibility must be {STRICT} or {LEGACY}")
+        self.treatment_eligibility = treatment_eligibility
         self.dataset_dir = Path(dataset_dir)
         self.fragments = pd.read_parquet(self.dataset_dir / "fragments.parquet")
         self.tracks = pd.read_parquet(self.dataset_dir / "tracks.parquet")
@@ -134,6 +168,21 @@ class Simulator:
             )
             for row in self.treatments.itertuples(index=False)
         }
+        # Every compiled treatment row with its age window, which is what the strict policy
+        # resolves against the fragment's pre-event age.
+        try:
+            self._treatment_windows: TreatmentWindows | None = TreatmentWindows.from_frame(
+                self.treatments
+            )
+        except TreatmentWindowError:
+            self._treatment_windows = None
+        if self.treatment_eligibility == STRICT and self._treatment_windows is None:
+            raise ValueError(
+                "the compiled treatments table has no begin/end columns, so the strict "
+                "eligibility policy cannot be applied; use treatment_eligibility='legacy'"
+            )
+        # One row per applied treatment, for the eligibility report.
+        self.treatment_report: list[dict[str, object]] = []
         # Age adjustment mode per treatment: relative adds the offset to the fragment's
         # current age, absolute sets it. Kept separate so the transition tuple stays a
         # pair for every existing consumer.
@@ -290,20 +339,78 @@ class Simulator:
             )
 
     @classmethod
-    def from_dataset(cls, dataset_dir: Path) -> Simulator:
+    def from_dataset(cls, dataset_dir: Path, treatment_eligibility: str = STRICT) -> Simulator:
         """Build a simulator that reads the given compiled dataset.
 
         Parameters
         ----------
         dataset_dir : Path
             The compiled dataset directory.
+        treatment_eligibility : str, optional
+            ``strict`` (default) or ``legacy``; see :class:`Simulator`.
 
         Returns
         -------
         Simulator
             The simulator for that dataset.
         """
-        return cls(dataset_dir)
+        return cls(dataset_dir, treatment_eligibility=treatment_eligibility)
+
+    def _transition_for(
+        self, track: int, treatment: str, age: float
+    ) -> tuple[int, int, bool] | None:
+        """Return the transition a policy applies to a fragment, or None.
+
+        Parameters
+        ----------
+        track : int
+            The fragment's track before the event.
+        treatment : str
+            The treatment name.
+        age : float
+            The fragment's age before the event.
+
+        Returns
+        -------
+        tuple of (int, int, bool) or None
+            The destination track, the age offset, and whether the offset is relative to the
+            pre-event age. None when the policy does not apply the treatment.
+        """
+        key = (int(track), str(treatment))
+        if self._treatment_windows is None or self.treatment_eligibility == LEGACY:
+            transition = self._treatment_by_key.get(key)
+            if transition is None:
+                return None
+            return (transition[0], transition[1], bool(self._treatment_relative.get(key, False)))
+        window = self._treatment_windows.resolve(int(track), str(treatment), age).window
+        if window is None:
+            return None
+        return (window.new_track, window.new_offset, window.relative)
+
+    def _status_for(self, track: int, treatment: str, age: float) -> str:
+        """Return the eligibility status of a treatment on a fragment.
+
+        Parameters
+        ----------
+        track : int
+            The fragment's track before the event.
+        treatment : str
+            The treatment name.
+        age : float
+            The fragment's age before the event.
+
+        Returns
+        -------
+        str
+            One of ``absent``, ``outside``, ``single``, ``equivalent``, or ``conflict``.
+        """
+        if self._treatment_windows is None:
+            return (
+                ABSENT
+                if self._treatment_by_key.get((int(track), str(treatment))) is None
+                else SINGLE
+            )
+        return self._treatment_windows.resolve(int(track), str(treatment), age).status
 
     def reset(self) -> None:
         """Restore the mutable state (tracks and offsets) to the construction state.
@@ -407,7 +514,7 @@ class Simulator:
                 produced = 0.0
                 for index in by_block.get(block_id, []):
                     key = (int(tracks[index]), label)
-                    if self._treatment_by_key.get(key) is None:
+                    if self._transition_for(key[0], key[1], int(offsets[index])) is None:
                         continue
                     fragment_offset = int(offsets[index])
                     area = float(areas[index])
@@ -469,16 +576,33 @@ class Simulator:
         areas = self.fragments["area_ha"].to_numpy(copy=True)
         by_block = self._block_index()
         changed = False
+        report: dict[tuple[int, int, str], dict[str, float]] = {}
         for row in schedule[schedule["offset"] == offset].itertuples(index=False):
             block_id = _as_int(row.block_id)
             label = str(row.treatment)
             for index in by_block.get(block_id, []):
                 key = (int(tracks[index]), label)
-                treatment = self._treatment_by_key.get(key)
-                if treatment is None:
-                    continue
                 fragment_offset = int(offsets[index])
                 area = float(areas[index])
+                status = self._status_for(key[0], label, fragment_offset)
+                transition = self._transition_for(key[0], label, fragment_offset)
+                bucket = report.setdefault(
+                    (int(offset), block_id, label),
+                    {
+                        "scheduled_area_ha": 0.0,
+                        "treated_area_ha": 0.0,
+                        f"status_{ABSENT}_area_ha": 0.0,
+                        f"status_{OUTSIDE}_area_ha": 0.0,
+                        f"status_{SINGLE}_area_ha": 0.0,
+                        f"status_{EQUIVALENT}_area_ha": 0.0,
+                        f"status_{CONFLICT}_area_ha": 0.0,
+                    },
+                )
+                bucket["scheduled_area_ha"] += area
+                bucket[f"status_{status}_area_ha"] += area
+                if transition is None:
+                    continue
+                bucket["treated_area_ha"] += area
                 for curve_id, product_label in self._products_by_key.get(key, []):
                     value = area * self._curve_value(curve_id, fragment_offset)
                     self._product_values.append(
@@ -505,13 +629,22 @@ class Simulator:
                                 "haul_cost": route.haul_cost if route is not None else 0.0,
                             }
                         )
-                tracks[index] = treatment[0]
-                if self._treatment_relative.get(key, False):
-                    offsets[index] = offsets[index] + treatment[1]
+                tracks[index] = transition[0]
+                if transition[2]:
+                    offsets[index] = offsets[index] + transition[1]
                 else:
-                    offsets[index] = treatment[1]
+                    offsets[index] = transition[1]
                 changed = True
                 disturbed.add(block_id)
+        for (row_offset, row_block, row_label), bucket in sorted(report.items()):
+            self.treatment_report.append(
+                {
+                    "offset": row_offset,
+                    "block_id": row_block,
+                    "treatment": row_label,
+                    **{name: round(value, 6) for name, value in bucket.items()},
+                }
+            )
         if changed:
             self.fragments["track_id"] = tracks
             self.fragments["offset"] = offsets
@@ -670,7 +803,7 @@ class Simulator:
                 covered = 0.0
                 for index in range(count):
                     key = (int(tracks[index]), treatment)
-                    transition = self._treatment_by_key.get(key)
+                    transition = self._transition_for(key[0], key[1], int(offsets[index]))
                     if transition is None:
                         continue
                     offset = int(offsets[index])
@@ -679,7 +812,9 @@ class Simulator:
                             produced += float(areas[index]) * self._curve_value(curve_id, offset)
                             covered += float(areas[index])
                     tracks[index] = transition[0]
-                    offsets[index] = transition[1]
+                    offsets[index] = (
+                        offsets[index] + transition[1] if transition[2] else transition[1]
+                    )
                 flow[event_year] = produced / covered if covered > 0.0 else 0.0
             return dict(enumerate(flow.tolist()))
         label_row = self._label_row
@@ -712,13 +847,11 @@ class Simulator:
             offsets = offsets + (event_year - cursor)
             for index in range(count):
                 key = (int(tracks[index]), treatment)
-                transition = self._treatment_by_key.get(key)
+                transition = self._transition_for(key[0], key[1], int(offsets[index]))
                 if transition is not None:
                     tracks[index] = transition[0]
                     offsets[index] = (
-                        offsets[index] + transition[1]
-                        if self._treatment_relative.get(key, False)
-                        else transition[1]
+                        offsets[index] + transition[1] if transition[2] else transition[1]
                     )
                     row = label_row.get((transition[0], label))
                     current[index] = 0 if row is None else row
@@ -821,7 +954,9 @@ class Simulator:
                     for treatment_label in step_treatments:
                         for index in range(len(positions)):
                             current = int(tracks[index])
-                            transition = self._treatment_by_key.get((current, treatment_label))
+                            transition = self._transition_for(
+                                current, treatment_label, int(offsets[index])
+                            )
                             if transition is not None:
                                 area = float(areas[index])
                                 offset = int(offsets[index])
@@ -834,9 +969,7 @@ class Simulator:
                                 tracks[index] = transition[0]
                                 offsets[index] = (
                                     offsets[index] + transition[1]
-                                    if self._treatment_relative.get(
-                                        (current, treatment_label), False
-                                    )
+                                    if transition[2]
                                     else transition[1]
                                 )
                 if step in wanted:
@@ -854,7 +987,7 @@ class Simulator:
                 for treatment in treatments:
                     for index in range(len(positions)):
                         current = int(tracks[index])
-                        transition = self._treatment_by_key.get((current, treatment))
+                        transition = self._transition_for(current, treatment, int(offsets[index]))
                         if transition is not None:
                             area = float(areas[index])
                             offset = int(offsets[index])
@@ -864,9 +997,7 @@ class Simulator:
                                 totals[key] = totals.get(key, 0.0) + value
                             tracks[index] = transition[0]
                             offsets[index] = (
-                                offsets[index] + transition[1]
-                                if self._treatment_relative.get((current, treatment), False)
-                                else transition[1]
+                                offsets[index] + transition[1] if transition[2] else transition[1]
                             )
             for index in range(len(positions)):
                 area = float(areas[index])
@@ -993,15 +1124,11 @@ class Simulator:
             after_track = -1
             after_offset = 0
             if applied and treatment is not None:
-                transition = self._treatment_by_key.get((track, treatment))
+                produced_at = offset + event_year
+                transition = self._transition_for(track, treatment, produced_at)
                 if transition is not None:
                     after_track = transition[0]
-                    after_offset = (
-                        offset + transition[1]
-                        if self._treatment_relative.get((track, treatment), False)
-                        else transition[1]
-                    )
-                    produced_at = offset + event_year
+                    after_offset = produced_at + transition[1] if transition[2] else transition[1]
                     for row, label in products.get(track, ()):
                         key = (event_year, label)
                         totals[key] = totals.get(key, 0.0) + area * self._table_value(
@@ -1069,7 +1196,7 @@ class Simulator:
             for treatment in by_offset[offset]:
                 for index in range(len(positions)):
                     key = (int(tracks[index]), treatment)
-                    transition = self._treatment_by_key.get(key)
+                    transition = self._transition_for(key[0], key[1], int(offsets[index]))
                     if transition is None:
                         continue
                     area = float(areas[index])
@@ -1080,9 +1207,7 @@ class Simulator:
                         totals[cell] = totals.get(cell, 0.0) + value
                     tracks[index] = transition[0]
                     offsets[index] = (
-                        offsets[index] + transition[1]
-                        if self._treatment_relative.get(key, False)
-                        else transition[1]
+                        offsets[index] + transition[1] if transition[2] else transition[1]
                     )
         return totals
 
@@ -1144,9 +1269,9 @@ class Simulator:
         totals: dict[str, float] = {}
         for index in positions:
             key = (int(tracks[index]), str(treatment))
-            if key not in self._treatment_by_key:
-                continue
             offset = int(offsets[index]) + int(year)
+            if self._transition_for(key[0], key[1], offset) is None:
+                continue
             area = float(areas[index])
             for curve_id, product_label in self._products_by_key.get(key, []):
                 value = area * self._curve_value(curve_id, offset)
@@ -1200,7 +1325,7 @@ class Simulator:
                 for treatment in treatments:
                     for index in range(len(positions)):
                         key = (int(tracks[index]), treatment)
-                        transition = self._treatment_by_key.get(key)
+                        transition = self._transition_for(key[0], key[1], int(offsets[index]))
                         if transition is None:
                             continue
                         offset = int(offsets[index])
@@ -1223,9 +1348,7 @@ class Simulator:
                                 )
                         tracks[index] = transition[0]
                         offsets[index] = (
-                            offsets[index] + transition[1]
-                            if self._treatment_relative.get(key, False)
-                            else transition[1]
+                            offsets[index] + transition[1] if transition[2] else transition[1]
                         )
             offsets += 1
         return tuple(routed)
@@ -1407,6 +1530,7 @@ class Simulator:
         if model is None and network is not None:
             model = RouteModel(network)
         records: list[dict[str, object]] = []
+        self.treatment_report = []
         self._product_values = []
         self._route_values = []
         self._edge_values = []
@@ -1573,6 +1697,7 @@ class Simulator:
         dhi_account: DhiAccount | None = None,
         structure_habitat_account: StructureHabitatAccount | None = None,
         resilience: bool = False,
+        treatment_report: Path | None = None,
     ) -> pd.DataFrame:
         """Replay a schedule for the given horizon and write the run outputs.
 
@@ -1647,6 +1772,9 @@ class Simulator:
             ``spatial_violations.csv`` reports patches whose core area is below it.
         min_core_area_ha : float or None, optional
             The minimum core area, in hectares.
+        treatment_report : Path or None, optional
+            When given, write the per-block treatment eligibility report of the replay to this
+            CSV: the area scheduled, treated, and refused by reason for every block and year.
 
         Returns
         -------
@@ -1764,9 +1892,13 @@ class Simulator:
                     "haul_cost",
                 ],
             ).to_csv(out_dir / "route_values.csv", index=False)
+        if treatment_report is not None:
+            pd.DataFrame(self.treatment_report).to_csv(treatment_report, index=False)
         if topology_csv is not None:
             # A fresh simulator: ``simulate`` above already advanced this one's state.
-            Simulator.from_dataset(self.dataset_dir).write_patch_metrics(
+            Simulator.from_dataset(
+                self.dataset_dir, treatment_eligibility=self.treatment_eligibility
+            ).write_patch_metrics(
                 schedule,
                 years,
                 topology_csv,
@@ -1850,6 +1982,7 @@ class Simulator:
         patch_records: list[dict[str, object]] = []
         schedule_pairs: list[tuple[int, int]] = []
         self.fragments["offset"] = self.fragments["age"].astype(int)
+        self.treatment_report = []
         for offset in range(years):
             disturbed = self.apply_treatments(schedule, offset)
             if ledger is not None:

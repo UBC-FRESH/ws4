@@ -22,6 +22,7 @@ from typing import Final
 import pandas as pd
 
 from ..opt.objective import Target, accumulates, objective, objective_terms
+from ..sim.treatment_windows import STRICT
 from .bridge import SpeciesVolumeBridge, VolumeBridgeConfig
 from .burned_area import (
     CUMULATIVE_ANNUAL_ACCOUNT,
@@ -377,6 +378,7 @@ def evaluate_process_schedule(
     harvest_fraction: float = 1.0,
     track_transitions: Mapping[tuple[int, str], int] | None = None,
     treatments: CompiledTreatments | None = None,
+    eligibility: str = STRICT,
     scenario_id: str = "process-schedule",
     seed: int = 0,
 ) -> ProcessScheduleEvaluation:
@@ -417,6 +419,9 @@ def evaluate_process_schedule(
     treatments : CompiledTreatments or None, optional
         Compiled treatment and product definitions. When given, a harvest applies only where
         the track offers the treatment and reports the products it makes.
+    eligibility : str, optional
+        ``strict`` (default) or ``legacy`` treatment eligibility, see
+        :mod:`ws4.sim.treatment_windows`.
     scenario_id : str, optional
         Scenario id stamped on events (default ``process-schedule``).
     seed : int, optional
@@ -444,6 +449,7 @@ def evaluate_process_schedule(
         harvest_fraction=harvest_fraction,
         track_transitions=track_transitions or {},
         treatments=treatments,
+        eligibility=eligibility,
         scenario_id=scenario_id,
     )
     bridge_config = bridge or VolumeBridgeConfig()
