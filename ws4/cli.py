@@ -286,6 +286,11 @@ def simulate(
         "--treatment-report",
         help="Write the per-block treatment eligibility report to this CSV.",
     ),
+    final_state: Path = typer.Option(
+        None,
+        "--final-state",
+        help="Write each fragment's final track and age to this CSV.",
+    ),
 ) -> None:
     """Simulate a schedule over a compiled dataset and write a run directory."""
     if (dhi_values is None) != (dhi_metadata is None):
@@ -332,6 +337,7 @@ def simulate(
         structure_habitat_account=structure_account,
         resilience=resilience,
         treatment_report=treatment_report,
+        final_state=final_state,
     )
     print(f"[bold green]Simulation complete[/] → {out}")
 

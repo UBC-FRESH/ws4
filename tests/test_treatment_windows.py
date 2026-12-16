@@ -18,6 +18,9 @@ from ws4.ecosystem.management import ScheduleSource
 from ws4.ecosystem.process import ProcessContext
 from ws4.ecosystem.state import CohortState, StateSchema
 from ws4.ecosystem.treatments import CompiledTreatments
+from ws4.opt.factorized_effects import _describe_option
+from ws4.opt.model2_trajectory import TrackTrajectory
+from ws4.sim import engine as sim_engine
 from ws4.sim.engine import Simulator
 from ws4.sim.treatment_windows import (
     ABSENT,
@@ -646,6 +649,171 @@ def test_a_partly_treated_block_is_flagged() -> None:
     assert partial["harvested_area_ha"] == pytest.approx(5.0)
     assert partial["partial_block_count"] == 1.0
     assert whole["partial_block_count"] == 0.0
+
+
+# --------------------------------------------------------------------------
+# Cached and optimizer paths against the full replay
+# --------------------------------------------------------------------------
+
+
+def _chain_dataset(tmp_path: Path) -> Path:
+    """Compile a dataset whose chain can be replayed twice.
+
+    Track 1 offers clear-cut in two disjoint windows, both sending a fragment to track 2; track 2
+    offers it at any age up to 100 and sends it back to track 1 at age 40. Both tracks carry the
+    same product, so a repeated rotation is priced on each visit.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        The temporary directory.
+
+    Returns
+    -------
+    Path
+        The compiled dataset directory.
+    """
+    return _dataset(
+        tmp_path,
+        pd.DataFrame(
+            [
+                _row(40, 50, new_track=2, offset=0, track=1),
+                _row(60, 70, new_track=2, offset=0, track=1),
+                _row(0, 100, new_track=1, offset=40, track=2),
+            ]
+        ),
+        pd.DataFrame(
+            [
+                {"track_id": 1, "treatment": "CC", "label": "product.Volume", "curve_id": 2},
+                {"track_id": 2, "treatment": "CC", "label": "product.Volume", "curve_id": 2},
+            ]
+        ),
+    )
+
+
+def _replayed_products(
+    dataset: Path, policy: str, rows: list[tuple[int, str, int]], years: int
+) -> dict[int, float]:
+    """Return the product values a full replay records, by year.
+
+    Parameters
+    ----------
+    dataset : Path
+        The compiled dataset.
+    policy : str
+        The eligibility policy.
+    rows : list of tuple of (int, str, int)
+        The schedule rows.
+    years : int
+        The horizon.
+
+    Returns
+    -------
+    dict of int to float
+        The value of ``product.Volume`` in each year.
+    """
+    simulator = Simulator.from_dataset(dataset, treatment_eligibility=policy)
+    values = simulator.simulate(_schedule(rows), years=years)
+    return {
+        int(str(row.offset)): float(str(row.value))
+        for row in values.itertuples(index=False)
+        if row.account == "product.Volume"
+    }
+
+
+def _cached_products(
+    simulator: Simulator, block: int, events: list[tuple[str, int]], label: str
+) -> dict[int, float]:
+    """Return one product label of the cached per-block path, by year.
+
+    Parameters
+    ----------
+    simulator : Simulator
+        The simulator.
+    block : int
+        The block.
+    events : list of tuple of (str, int)
+        The chain.
+    label : str
+        The product label to keep.
+
+    Returns
+    -------
+    dict of int to float
+        The value in each year.
+    """
+    return {
+        year: value
+        for (year, product), value in simulator.block_chain_products(block, events).items()
+        if product == label
+    }
+
+
+def test_the_cached_product_path_matches_the_full_replay(tmp_path: Path) -> None:
+    """The cached per-block path returns exactly what a full replay records, on fresh caches."""
+    dataset = _chain_dataset(tmp_path)
+    events = [("CC", 0), ("CC", 2)]
+    for policy in (STRICT, LEGACY):
+        replayed = _replayed_products(dataset, policy, [(1, "CC", 0), (1, "CC", 2)], 3)
+        fresh = Simulator.from_dataset(dataset, treatment_eligibility=policy)
+        first = _cached_products(fresh, 1, events, "product.Volume")
+        second = _cached_products(fresh, 1, events, "product.Volume")
+        assert first == replayed
+        assert second == replayed
+        # Year 0 finds age 40: 3 ha x 120. Year 2 finds age 2 on track 2: 3 ha x 6.
+        assert replayed[0] == pytest.approx(360.0)
+        assert replayed[2] == pytest.approx(18.0)
+
+
+def test_the_python_product_path_matches_the_full_replay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With the native kernel disabled, the cached path still matches the full replay."""
+    dataset = _chain_dataset(tmp_path)
+    monkeypatch.setattr(sim_engine, "HAVE_NUMBA", False)
+    for policy in (STRICT, LEGACY):
+        replayed = _replayed_products(dataset, policy, [(1, "CC", 0), (1, "CC", 2)], 3)
+        simulator = Simulator.from_dataset(dataset, treatment_eligibility=policy)
+        assert _cached_products(simulator, 1, [("CC", 0), ("CC", 2)], "product.Volume") == replayed
+
+
+def test_the_cached_kernel_follows_a_policy_change(tmp_path: Path) -> None:
+    """A cached kernel built under one policy is not reused under the other."""
+    dataset = _chain_dataset(tmp_path)
+    simulator = Simulator.from_dataset(dataset, treatment_eligibility=LEGACY)
+    _retarget(simulator, 1, age=55)
+    legacy_cells = _cached_products(simulator, 1, [("CC", 0)], "product.Volume")
+    assert legacy_cells  # the legacy policy applies the last row at any age
+    simulator.treatment_eligibility = STRICT
+    assert _cached_products(simulator, 1, [("CC", 0)], "product.Volume") == {}
+
+
+def test_the_factorized_descriptor_resolves_by_age(tmp_path: Path) -> None:
+    """The optimizer's option descriptor resolves the treatment on the pre-event age."""
+    dataset = _chain_dataset(tmp_path)
+    simulator = Simulator.from_dataset(dataset)
+    inside = _describe_option(simulator, [1], [45], [3.0], [("CC", 0)], 3)
+    outside = _describe_option(simulator, [1], [55], [3.0], [("CC", 0)], 3)
+    assert len(inside.events) == 1
+    assert inside.events[0].age == 45
+    assert outside.events == ()
+
+
+def test_the_model2_block_cells_resolve_by_age(tmp_path: Path) -> None:
+    """The Model II trajectory prices a treatment only when the age is inside a window."""
+    dataset = _chain_dataset(tmp_path)
+    simulator = Simulator.from_dataset(dataset)
+    trajectory = TrackTrajectory.build(simulator, years=3)
+    inside = trajectory.block_cells(
+        1, [("CC", 0)], feature_offsets=set(), accounts={"product.Volume"}
+    )
+    assert inside[(0, "product.Volume")] == pytest.approx(360.0)
+    _retarget(simulator, 1, age=55)
+    trajectory = TrackTrajectory.build(simulator, years=3)
+    outside = trajectory.block_cells(
+        1, [("CC", 0)], feature_offsets=set(), accounts={"product.Volume"}
+    )
+    assert (0, "product.Volume") not in outside
 
 
 def _context() -> ProcessContext:

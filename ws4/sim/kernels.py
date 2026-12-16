@@ -41,6 +41,8 @@ except ImportError:  # pragma: no cover
 
 Cell = tuple[int, str]
 _CAPACITY = 1024
+# The legacy policy applies a treatment at any age, so its single window row spans every age.
+_UNBOUNDED = 2**31 - 1
 
 
 @njit(cache=True)
@@ -50,7 +52,13 @@ def gather_chain_products(
     pos_area: np.ndarray,
     event_years: np.ndarray,
     event_slots: np.ndarray,
-    transitions: np.ndarray,
+    window_start: np.ndarray,
+    window_count: np.ndarray,
+    window_begin: np.ndarray,
+    window_end: np.ndarray,
+    window_track: np.ndarray,
+    window_offset: np.ndarray,
+    window_relative: np.ndarray,
     product_start: np.ndarray,
     product_count: np.ndarray,
     product_rows: np.ndarray,
@@ -69,8 +77,12 @@ def gather_chain_products(
         The block's fragments' track slots, ages, and areas.
     event_years, event_slots : numpy.ndarray
         The chain's event years and treatment slots, in year order.
-    transitions : numpy.ndarray
-        ``[track_slot, treatment_slot, 2]`` -> successor track slot and reset age, or -1.
+    window_start, window_count : numpy.ndarray
+        ``[track_slot, treatment_slot]`` -> the slice of the window arrays for that key.
+    window_begin, window_end, window_track, window_offset, window_relative : numpy.ndarray
+        One row per compiled treatment window: the inclusive age bounds, the successor track
+        slot, the age offset, and whether that offset is relative. A key's rows are the
+        compiled rows under the strict policy and a single unbounded row under the legacy one.
     product_start, product_count : numpy.ndarray
         ``[track_slot, treatment_slot]`` -> the slice of ``product_rows``/``product_slots``.
     product_rows, product_slots : numpy.ndarray
@@ -102,13 +114,36 @@ def gather_chain_products(
             current = year
         for i in range(n):
             track = tracks[i]
-            new_track = transitions[track, slot, 0]
-            if new_track < 0:
+            area = pos_area[i]
+            raw_age = ages[i]
+            # Resolve the treatment against the age the fragment has before the event: the
+            # first eligible window applies, an age outside every window does not apply, and
+            # eligible rows that disagree are refused.
+            first = window_start[track, slot]
+            last = first + window_count[track, slot]
+            matched = 0
+            conflict = False
+            new_track = -1
+            new_offset = 0
+            relative = 0
+            for w in range(first, last):
+                if window_begin[w] <= raw_age and raw_age <= window_end[w]:
+                    if matched == 0:
+                        new_track = window_track[w]
+                        new_offset = window_offset[w]
+                        relative = window_relative[w]
+                    elif (
+                        window_track[w] != new_track
+                        or window_offset[w] != new_offset
+                        or window_relative[w] != relative
+                    ):
+                        conflict = True
+                    matched += 1
+            if matched == 0 or conflict or new_track < 0:
                 continue
             start = product_start[track, slot]
             stop = start + product_count[track, slot]
-            area = pos_area[i]
-            age = ages[i]
+            age = raw_age
             if age < 0:
                 age = 0
             elif age > age_max:
@@ -119,11 +154,58 @@ def gather_chain_products(
                 out_value[count] = area * table[product_rows[j], age]
                 count += 1
             tracks[i] = new_track
-            if transitions[track, slot, 2]:
-                ages[i] += transitions[track, slot, 1]
+            if relative:
+                ages[i] = raw_age + new_offset
             else:
-                ages[i] = transitions[track, slot, 1]
+                ages[i] = new_offset
     return count
+
+
+def _window_rows(
+    simulator: Simulator, track: int, treatment: str, policy: str
+) -> list[tuple[int, int, int, int, bool]]:
+    """Return the windows the active policy may apply to one key.
+
+    Parameters
+    ----------
+    simulator : Simulator
+        The simulator whose compiled tables are read.
+    track : int
+        The source track.
+    treatment : str
+        The treatment name.
+    policy : str
+        The eligibility policy, ``strict`` or ``legacy``.
+
+    Returns
+    -------
+    list of tuple of (int, int, int, int, bool)
+        One row per window: first age, last age, destination track, age offset, and whether
+        that offset is relative.
+    """
+    windows = simulator._treatment_windows
+    if windows is None:
+        legacy = simulator._treatment_by_key.get((int(track), str(treatment)))
+        if legacy is None:
+            return []
+        return [
+            (
+                -_UNBOUNDED,
+                _UNBOUNDED,
+                int(legacy[0]),
+                int(legacy[1]),
+                bool(simulator._treatment_relative.get((int(track), str(treatment)), False)),
+            )
+        ]
+    if policy == "legacy":
+        window = windows.legacy(int(track), str(treatment))
+        if window is None:
+            return []
+        return [(-_UNBOUNDED, _UNBOUNDED, window.new_track, window.new_offset, window.relative)]
+    return [
+        (row.begin, row.end, row.new_track, row.new_offset, row.relative)
+        for row in windows.windows(int(track), str(treatment))
+    ]
 
 
 class ProductKernel:
@@ -173,17 +255,39 @@ class ProductKernel:
                 slots.append(self.label_slot[label])
         self.product_rows = np.asarray(rows, dtype=np.int64)
         self.product_slots = np.asarray(slots, dtype=np.int64)
-        self.transitions = np.full((n_track, n_treat, 3), -1, dtype=np.int64)
-        for (track, treatment), (new_track, new_offset) in simulator._treatment_by_key.items():
-            track_index = self.track_slot.get(int(track))
-            treat_index = self.treatment_slot.get(str(treatment))
-            if track_index is None or treat_index is None:
-                continue
-            self.transitions[track_index, treat_index, 0] = self.track_slot.get(int(new_track), -1)
-            self.transitions[track_index, treat_index, 1] = int(new_offset)
-            self.transitions[track_index, treat_index, 2] = int(
-                simulator._treatment_relative.get((int(track), str(treatment)), False)
-            )
+        # One row per window the active policy may apply. Under the strict policy those are
+        # the compiled rows, so an age outside every window applies nothing and conflicting
+        # eligible rows are refused. Under the legacy policy a key gets one unbounded row
+        # carrying the last compiled row, which is what that policy applies at any age.
+        self.policy = simulator.treatment_eligibility
+        window_start = np.zeros((n_track, n_treat), dtype=np.int64)
+        window_count = np.zeros((n_track, n_treat), dtype=np.int64)
+        begins: list[int] = []
+        ends: list[int] = []
+        targets: list[int] = []
+        offsets: list[int] = []
+        relatives: list[int] = []
+        for track_index in range(n_track):
+            track = tracks[track_index]
+            for treat_index, treatment in enumerate(self.treatment_slot):
+                key_rows = _window_rows(simulator, int(track), str(treatment), self.policy)
+                if not key_rows:
+                    continue
+                window_start[track_index, treat_index] = len(begins)
+                window_count[track_index, treat_index] = len(key_rows)
+                for begin, end, new_track, new_offset, relative in key_rows:
+                    begins.append(int(begin))
+                    ends.append(int(end))
+                    targets.append(int(self.track_slot.get(int(new_track), -1)))
+                    offsets.append(int(new_offset))
+                    relatives.append(int(bool(relative)))
+        self.window_start = window_start
+        self.window_count = window_count
+        self.window_begin = np.asarray(begins, dtype=np.int64)
+        self.window_end = np.asarray(ends, dtype=np.int64)
+        self.window_track = np.asarray(targets, dtype=np.int64)
+        self.window_offset = np.asarray(offsets, dtype=np.int64)
+        self.window_relative = np.asarray(relatives, dtype=np.int64)
         self.table = simulator._curve_table.table
         self.age_max = int(simulator._curve_table.age_max)
         self._blocks: dict[int, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
@@ -260,7 +364,13 @@ class ProductKernel:
             prepared[2],
             years,
             slots,
-            self.transitions,
+            self.window_start,
+            self.window_count,
+            self.window_begin,
+            self.window_end,
+            self.window_track,
+            self.window_offset,
+            self.window_relative,
             self.product_start,
             self.product_count,
             self.product_rows,

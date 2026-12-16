@@ -136,10 +136,10 @@ class TrackTrajectory:
             treatment = by_offset.get(step)
             if treatment is not None:
                 for index, track in enumerate(tracks):
-                    transition = simulator._treatment_by_key.get((track, treatment))
+                    age = offsets[index]
+                    transition = simulator._transition_for(track, treatment, age)
                     if transition is None:
                         continue
-                    age = offsets[index]
                     for curve, label in simulator._products_by_key.get((track, treatment), ()):
                         if wanted_accounts is not None and label not in wanted_accounts:
                             continue
@@ -148,7 +148,9 @@ class TrackTrajectory:
                             curve, age
                         )
                     tracks[index] = int(transition[0])
-                    offsets[index] = int(transition[1])
+                    offsets[index] = (
+                        age + int(transition[1]) if transition[2] else int(transition[1])
+                    )
             if wanted is None or step in wanted:
                 for index, track in enumerate(tracks):
                     age = offsets[index]
@@ -224,14 +226,14 @@ class SplicedTimeline:
             if offset < current_start:
                 continue
             age = current_age + offset - current_start
-            transition = simulator._treatment_by_key.get((current_track, str(treatment)))
+            transition = simulator._transition_for(current_track, str(treatment), age)
             if transition is None:
                 continue
             for curve, label in simulator._products_by_key.get((current_track, str(treatment)), ()):
                 value = simulator._curve_value(curve, age)
                 event_cells[(offset, label)] = value
             current_track = int(transition[0])
-            current_age = int(transition[1])
+            current_age = age + int(transition[1]) if transition[2] else int(transition[1])
             current_start = offset
             segments.append(SpliceSegment(start=offset, track=current_track, age=current_age))
         self.trajectory = trajectory
@@ -416,7 +418,7 @@ class BlockAccountState:
                 if offset < current_start or offset >= self.years:
                     continue
                 age = current_offset + offset - current_start
-                transition = simulator._treatment_by_key.get((current_track, treatment))
+                transition = simulator._transition_for(current_track, treatment, age)
                 if transition is None:
                     continue
                 for curve, column in self._product_curves.get((current_track, treatment), ()):
@@ -424,7 +426,7 @@ class BlockAccountState:
                         curve, age
                     )
                 current_track = int(transition[0])
-                current_offset = int(transition[1])
+                current_offset = age + int(transition[1]) if transition[2] else int(transition[1])
                 current_start = offset
                 starts.append(offset)
                 segment_tracks.append(current_track)

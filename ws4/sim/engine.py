@@ -1175,7 +1175,7 @@ class Simulator:
             return {}
         if HAVE_NUMBA:
             kernel = self._product_kernel
-            if kernel is None:
+            if kernel is None or kernel.policy != self.treatment_eligibility:
                 kernel = ProductKernel(self)
                 self._product_kernel = kernel
             return kernel.products(block_id, events)
@@ -1698,6 +1698,7 @@ class Simulator:
         structure_habitat_account: StructureHabitatAccount | None = None,
         resilience: bool = False,
         treatment_report: Path | None = None,
+        final_state: Path | None = None,
     ) -> pd.DataFrame:
         """Replay a schedule for the given horizon and write the run outputs.
 
@@ -1775,6 +1776,8 @@ class Simulator:
         treatment_report : Path or None, optional
             When given, write the per-block treatment eligibility report of the replay to this
             CSV: the area scheduled, treated, and refused by reason for every block and year.
+        final_state : Path or None, optional
+            When given, write each fragment's final track and age to this CSV.
 
         Returns
         -------
@@ -1894,6 +1897,10 @@ class Simulator:
             ).to_csv(out_dir / "route_values.csv", index=False)
         if treatment_report is not None:
             pd.DataFrame(self.treatment_report).to_csv(treatment_report, index=False)
+        if final_state is not None:
+            self.fragments[["fragment_id", "block_id", "track_id", "offset", "area_ha"]].to_csv(
+                final_state, index=False
+            )
         if topology_csv is not None:
             # A fresh simulator: ``simulate`` above already advanced this one's state.
             Simulator.from_dataset(
