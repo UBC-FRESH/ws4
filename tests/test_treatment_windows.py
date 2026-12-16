@@ -15,6 +15,7 @@ import pandas as pd
 import pytest
 from ws4.build.compiler import build_canonical_dataset
 from ws4.ecosystem.management import ScheduleSource
+from ws4.ecosystem.process import ProcessContext
 from ws4.ecosystem.state import CohortState, StateSchema
 from ws4.ecosystem.treatments import CompiledTreatments
 from ws4.sim.engine import Simulator
@@ -122,7 +123,7 @@ def _dataset(
     return dataset
 
 
-def _retarget(simulator: Simulator, fragment_id: int, **changes: object) -> None:
+def _retarget(simulator: Simulator, fragment_id: int, **changes: int) -> None:
     """Change a fragment's columns on a fresh frame, so the block index rebuilds.
 
     Parameters
@@ -131,7 +132,7 @@ def _retarget(simulator: Simulator, fragment_id: int, **changes: object) -> None
         The simulator.
     fragment_id : int
         The fragment to change.
-    **changes : object
+    **changes : int
         The column values to set.
 
     Returns
@@ -140,8 +141,11 @@ def _retarget(simulator: Simulator, fragment_id: int, **changes: object) -> None
         The simulator's frame is replaced.
     """
     frame = simulator.fragments.copy()
+    mask = (frame["fragment_id"] == fragment_id).to_numpy()
     for column, value in changes.items():
-        frame.loc[frame["fragment_id"] == fragment_id, column] = value
+        values = frame[column].to_numpy().copy()
+        values[mask] = value
+        frame[column] = values
     frame["offset"] = frame["age"].astype(int)
     simulator.fragments = frame
     simulator._invalidate_state()
@@ -178,7 +182,7 @@ def _fragments(simulator: Simulator) -> dict[int, tuple[int, int]]:
     """
     frame = simulator.fragments
     return {
-        int(row.fragment_id): (int(row.track_id), int(row.offset))
+        int(str(row.fragment_id)): (int(str(row.track_id)), int(str(row.offset)))
         for row in frame.itertuples(index=False)
     }
 
@@ -414,7 +418,7 @@ def test_a_repeated_rotation_prices_each_visit_on_its_own_state(tmp_path: Path) 
     simulator = Simulator.from_dataset(dataset)
     values = simulator.simulate(_schedule([(1, "CC", 0), (1, "CC", 2)]), years=3)
     produced = {
-        int(row.offset): float(row.value)
+        int(str(row.offset)): float(str(row.value))
         for row in values.itertuples(index=False)
         if row.account == "product.Volume"
     }
@@ -644,7 +648,7 @@ def test_a_partly_treated_block_is_flagged() -> None:
     assert whole["partial_block_count"] == 0.0
 
 
-def _context() -> object:
+def _context() -> ProcessContext:
     """Return a process context for year zero in the treatment phase.
 
     Returns
@@ -652,6 +656,4 @@ def _context() -> object:
     ProcessContext
         The context.
     """
-    from ws4.ecosystem.process import ProcessContext
-
     return ProcessContext(year=0, phase="treatment", scenario_id="test")
