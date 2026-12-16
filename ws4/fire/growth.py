@@ -557,6 +557,101 @@ class WeatherStep:
 
 
 @dataclass(frozen=True)
+class DiurnalSchedule:
+    """A daily active-spread window expressed in elapsed calendar time.
+
+    The growth engine's master clock is elapsed calendar time: weather steps, arrival times,
+    precipitation accumulation and wetness all use it. A diurnal schedule suspends spread outside
+    a repeating daily window without changing that clock, so a run can cover a calendar period
+    while spreading for only part of each day.
+
+    Parameters
+    ----------
+    active_minutes : float, optional
+        Spread minutes available in each day (default 600, a ten-hour burning period).
+    day_minutes : float, optional
+        Length of one day cycle in elapsed minutes (default 1440).
+    active_start_min : float, optional
+        Offset inside the day cycle at which the active window opens (default 0).
+
+    Raises
+    ------
+    FireFuelError
+        If any value is non-positive, the window exceeds the day, or the offset lies outside
+        the day cycle.
+    """
+
+    active_minutes: float = 600.0
+    day_minutes: float = 1440.0
+    active_start_min: float = 0.0
+
+    def __post_init__(self) -> None:
+        """Validate the schedule."""
+        if _number(self.day_minutes, "day_minutes") <= 0.0:
+            raise FireFuelError("day_minutes must be positive")
+        if _number(self.active_minutes, "active_minutes") <= 0.0:
+            raise FireFuelError("active_minutes must be positive")
+        if self.active_minutes > self.day_minutes:
+            raise FireFuelError("active_minutes must not exceed day_minutes")
+        if not 0.0 <= _number(self.active_start_min, "active_start_min") < self.day_minutes:
+            raise FireFuelError("active_start_min must lie inside the day cycle")
+
+
+def _active_window(time_min: float, schedule: DiurnalSchedule) -> tuple[bool, float]:
+    """Return whether spread is active at a time and when that state next changes.
+
+    Parameters
+    ----------
+    time_min : float
+        Elapsed time in minutes.
+    schedule : DiurnalSchedule
+        The daily active-spread window.
+
+    Returns
+    -------
+    tuple
+        ``(active, next_change_min)`` where ``next_change_min`` is the elapsed time at which the
+        current active or inactive state ends.
+    """
+    offset = (time_min - schedule.active_start_min) % schedule.day_minutes
+    if offset < schedule.active_minutes:
+        return True, time_min + (schedule.active_minutes - offset)
+    return False, time_min + (schedule.day_minutes - offset)
+
+
+def accumulated_active_minutes(
+    start_min: float, end_min: float, schedule: DiurnalSchedule
+) -> float:
+    """Return the active-spread minutes between two elapsed times.
+
+    Parameters
+    ----------
+    start_min : float
+        Elapsed start time in minutes.
+    end_min : float
+        Elapsed end time in minutes.
+    schedule : DiurnalSchedule
+        The daily active-spread window.
+
+    Returns
+    -------
+    float
+        Minutes inside the active window between the two times; zero when the interval is empty.
+    """
+    if end_min <= start_min:
+        return 0.0
+    total = 0.0
+    time_min = start_min
+    while time_min < end_min:
+        active, change_min = _active_window(time_min, schedule)
+        segment_end = min(change_min, end_min)
+        if active:
+            total += segment_end - time_min
+        time_min = segment_end
+    return total
+
+
+@dataclass(frozen=True)
 class GrowthConfig:
     """The ignition and snapshot configuration of a growth run.
 
@@ -565,7 +660,8 @@ class GrowthConfig:
     ignition_cells : tuple of (int, int)
         Ignition cells as ``(row, col)``.
     max_time_min : float, optional
-        The maximum simulated time in minutes (default 240).
+        The maximum simulated time in elapsed calendar minutes (default 240). Arrival times,
+        weather steps, precipitation accumulation and wetness all use this clock.
     max_burned_area_ha : float or None, optional
         Stop adding cells once the burned area reaches this cap. None preserves free growth.
     snapshot_interval_min : float, optional
@@ -616,6 +712,10 @@ class GrowthConfig:
         Multiplier on the final head rate of spread before growth (default 1).
     spotting : SpottingConfig or None, optional
         Optional seeded spotting model. It requires ``weather_steps``.
+    diurnal : DiurnalSchedule or None, optional
+        Daily active-spread window. None preserves continuous spread. It requires
+        ``weather_steps``, and it suspends spread outside the window without changing the
+        elapsed calendar clock.
     """
 
     ignition_cells: tuple[tuple[int, int], ...]
@@ -641,6 +741,7 @@ class GrowthConfig:
     wind_multiplier: float = 1.0
     head_ros_multiplier: float = 1.0
     spotting: SpottingConfig | None = None
+    diurnal: DiurnalSchedule | None = None
 
     def __post_init__(self) -> None:
         """Validate the growth configuration."""
@@ -686,6 +787,11 @@ class GrowthConfig:
             raise FireFuelError("wind_multiplier must be positive")
         if _non_negative(self.head_ros_multiplier, "head_ros_multiplier") <= 0.0:
             raise FireFuelError("head_ros_multiplier must be positive")
+        if self.diurnal is not None:
+            if not isinstance(self.diurnal, DiurnalSchedule):
+                raise FireFuelError("diurnal must be a DiurnalSchedule value")
+            if self.weather_steps is None:
+                raise FireFuelError("diurnal scheduling requires weather_steps")
         if (
             self.fire_stopping_precipitation_mm is not None
             and self.fire_stopping_precipitation_mm <= 0.0
@@ -881,6 +987,11 @@ class GrowthResult:
         Per-cell spread azimuth for a heterogeneous grid.
     spot_ignitions : tuple of SpotIgnition, optional
         Spot ignitions, when spotting is enabled.
+    elapsed_min : float, optional
+        Elapsed calendar time of the last arrival, in minutes.
+    active_spread_min : float or None, optional
+        Active-spread minutes accumulated up to ``elapsed_min`` when a diurnal schedule is used;
+        None for continuous spread, where it equals ``elapsed_min``.
     """
 
     grid: SiteGrid
@@ -896,6 +1007,8 @@ class GrowthResult:
     length_to_breadth_grid: np.ndarray | None = None
     spread_azimuth_deg_grid: np.ndarray | None = None
     spot_ignitions: tuple[SpotIgnition, ...] = ()
+    elapsed_min: float = 0.0
+    active_spread_min: float | None = None
 
     def summary(self) -> dict[str, object]:
         """Return a stable summary of the growth run.
@@ -1504,6 +1617,84 @@ def _dynamic_arrival(
     return math.inf
 
 
+def _diurnal_arrival(
+    behaviour: Callable[[int, int, int], tuple[float, float, EffectiveWind] | None],
+    steps: tuple[WeatherStep, ...],
+    starts: list[float],
+    row: int,
+    col: int,
+    distance: float,
+    direction: float,
+    start_time: float,
+    schedule: DiurnalSchedule,
+    horizon_min: float,
+) -> float:
+    """Return the first arrival along an edge when spread is suspended outside a daily window.
+
+    The traversal integrates the same piecewise-constant weather as :func:`_dynamic_arrival`, but
+    it advances only inside the schedule's active window. Inactive time is skipped, so the
+    returned arrival is an elapsed calendar time that always falls inside an active window.
+
+    Parameters
+    ----------
+    behaviour : callable
+        Per-cell, per-step behaviour lookup returning head rate, length-to-breadth and wind.
+    steps : tuple of WeatherStep
+        The weather steps, ordered by start time.
+    starts : list of float
+        Weather step start times in elapsed minutes.
+    row, col : int
+        Source cell.
+    distance : float
+        Edge length in metres.
+    direction : float
+        Edge direction in degrees.
+    start_time : float
+        Elapsed time at which the traversal starts.
+    schedule : DiurnalSchedule
+        The daily active-spread window.
+    horizon_min : float
+        Elapsed simulation horizon. The traversal stops at the horizon so that a slow rate of
+        spread inside an unbounded final weather step cannot iterate windows without bound.
+
+    Returns
+    -------
+    float
+        Elapsed arrival time, or infinity when the edge never completes inside the horizon.
+    """
+    time = start_time
+    remaining = distance
+    while True:
+        if time >= horizon_min:
+            return math.inf
+        index = bisect.bisect_right(starts, time) - 1
+        if index >= len(steps):
+            return math.inf
+        step_end = starts[index + 1] if index + 1 < len(starts) else math.inf
+        active, change_min = _active_window(time, schedule)
+        if not active:
+            time = change_min
+            continue
+        segment_end = min(step_end, change_min)
+        value = behaviour(row, col, index)
+        if value is None:
+            return math.inf
+        head, ratio, wind = value
+        relative = math.radians(direction - wind.azimuth_deg)
+        ros = _direction_ros(head, ratio, relative) if head > 0.0 else 0.0
+        available = segment_end - time
+        if ros <= 0.0 or available <= 1e-9:
+            if not math.isfinite(step_end) or segment_end <= time:
+                return math.inf
+            time = segment_end
+            continue
+        needed = remaining / ros
+        if needed <= available:
+            return time + needed
+        remaining -= ros * available
+        time = segment_end
+
+
 def _grow_fire_time_dependent(grid: SiteGrid, config: GrowthConfig) -> GrowthResult:
     """Grow a fire with piecewise-constant weather."""
     steps = config.weather_steps
@@ -1701,17 +1892,31 @@ def _grow_fire_time_dependent(grid: SiteGrid, config: GrowthConfig) -> GrowthRes
                 continue
             distance = grid.cell_size_m * math.hypot(drow, dcol)
             direction = math.degrees(math.atan2(dcol, -drow)) % 360.0
-            arrival = _dynamic_arrival(
-                behaviour,
-                steps,
-                starts,
-                row,
-                col,
-                distance,
-                direction,
-                time,
-                step_index,
-            )
+            if config.diurnal is None:
+                arrival = _dynamic_arrival(
+                    behaviour,
+                    steps,
+                    starts,
+                    row,
+                    col,
+                    distance,
+                    direction,
+                    time,
+                    step_index,
+                )
+            else:
+                arrival = _diurnal_arrival(
+                    behaviour,
+                    steps,
+                    starts,
+                    row,
+                    col,
+                    distance,
+                    direction,
+                    time,
+                    config.diurnal,
+                    config.max_time_min,
+                )
             if config.rain_pauses_spread and rain_stopped(arrival):
                 shifted = rain_resume_time(arrival)
                 if shifted is None:
@@ -1767,6 +1972,13 @@ def _grow_fire_time_dependent(grid: SiteGrid, config: GrowthConfig) -> GrowthRes
         )
         time_value += config.snapshot_interval_min
     final = snapshots[-1] if snapshots else GrowthSnapshot(0.0, 0, 0.0, 0.0)
+    arrivals = ignition[np.isfinite(ignition)]
+    elapsed_min = float(arrivals.max()) if arrivals.size else 0.0
+    active_spread_min = (
+        accumulated_active_minutes(0.0, elapsed_min, config.diurnal)
+        if config.diurnal is not None
+        else None
+    )
     return GrowthResult(
         grid=grid,
         config=config,
@@ -1781,6 +1993,8 @@ def _grow_fire_time_dependent(grid: SiteGrid, config: GrowthConfig) -> GrowthRes
         length_to_breadth_grid=summary_lb,
         spread_azimuth_deg_grid=_summary_az,
         spot_ignitions=tuple(spot_ignitions),
+        elapsed_min=elapsed_min,
+        active_spread_min=active_spread_min,
     )
 
 
@@ -1925,6 +2139,7 @@ def grow_fire(grid: SiteGrid, config: GrowthConfig) -> GrowthResult:
         )
         time_value += config.snapshot_interval_min
     final = snapshots[-1] if snapshots else GrowthSnapshot(0.0, 0, 0.0, 0.0)
+    arrivals = ignition[np.isfinite(ignition)]
     return GrowthResult(
         grid=grid,
         config=config,
@@ -1938,6 +2153,7 @@ def grow_fire(grid: SiteGrid, config: GrowthConfig) -> GrowthResult:
         head_ros_grid=head_grid,
         length_to_breadth_grid=lb_grid,
         spread_azimuth_deg_grid=azimuth_grid,
+        elapsed_min=float(arrivals.max()) if arrivals.size else 0.0,
     )
 
 
