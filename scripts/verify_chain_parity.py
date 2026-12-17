@@ -30,6 +30,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TypeVar
 
+import numpy as np
 import pandas as pd
 from ws4.sim.engine import Simulator
 
@@ -175,11 +176,28 @@ def isolated_walk(
             ages = [age + (year - cursor) for age in ages]
             cursor = year
             for treatment in by_year[year]:
+                refused_block = simulator._block_refused(
+                    np.asarray(tracks, dtype=np.int64),
+                    np.asarray(ages, dtype=np.int64),
+                    treatment,
+                )
                 for index in range(len(positions)):
                     status = simulator._status_for(tracks[index], treatment, ages[index])
-                    transition = simulator._transition_for(tracks[index], treatment, ages[index])
+                    transition = (
+                        None
+                        if refused_block
+                        else simulator._transition_for(tracks[index], treatment, ages[index])
+                    )
                     areas[f"status_{status}_area_ha"] += block_area[index]
                     areas["scheduled_area_ha"] += block_area[index]
+                    if status == "absent":
+                        areas["unmanaged_area_ha"] += block_area[index]
+                    else:
+                        areas["managed_area_ha"] += block_area[index]
+                        if status in ("outside", "conflict"):
+                            areas["ineligible_managed_area_ha"] += block_area[index]
+                    if refused_block:
+                        areas["block_refused_area_ha"] += block_area[index]
                     if transition is None:
                         continue
                     areas["treated_area_ha"] += block_area[index]
@@ -226,7 +244,10 @@ def main() -> None:
     parser.add_argument("--schedule", required=True, type=Path, help="schedule CSV")
     parser.add_argument("--years", type=int, default=30, help="horizon in years")
     parser.add_argument(
-        "--eligibility", default="strict", choices=("strict", "legacy"), help="eligibility policy"
+        "--eligibility",
+        default="strict",
+        choices=("strict", "legacy", "block"),
+        help="eligibility policy",
     )
     parser.add_argument("--out", required=True, type=Path, help="residual CSV to write")
     args = parser.parse_args()
