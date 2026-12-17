@@ -5,10 +5,16 @@ This module carries the same definitions into the process engine, so a harvest e
 what its treatment produces on the realized pre-treatment cohort state instead of only the area
 it removes.
 
-The lookup follows the simulator: a treatment is keyed by ``(track_id, treatment)`` and the last
-row for a key wins, so a treatment with several age windows resolves the way ``ws4 simulate``
-resolves it. The optimizer honours the age windows separately; that difference is not resolved
-here.
+Resolution follows :mod:`ws4.sim.treatment_windows`. Under the ``strict`` policy a cohort is
+treated only when its pre-event age falls inside a compiled window of its track's treatment and
+the eligible rows agree; a cohort outside every window keeps its state, produces nothing, and is
+reported as skipped. Under the ``legacy`` policy the last row of a ``(track_id, treatment)`` key
+wins and applies at any age, which is what the simulator did before `UBC-FRESH/ws4#1439` was
+fixed; it exists so an existing replay can be reproduced and is not the strict result.
+
+The compiled ``products`` table is keyed by ``(track_id, treatment)`` and carries no age window,
+so product pricing is the same for every window of a key. Only the destination track and age
+offset differ between windows.
 """
 
 from __future__ import annotations
@@ -19,7 +25,26 @@ from dataclasses import dataclass
 import pandas as pd
 
 from ..sim.curve import CurveTable
+from ..sim.treatment_windows import (
+    ABSENT,
+    BLOCK,
+    CONFLICT,
+    EQUIVALENT,
+    LEGACY,
+    OUTSIDE,
+    SINGLE,
+    STRICT,
+    Resolution,
+    TreatmentWindow,
+    TreatmentWindowError,
+    TreatmentWindows,
+)
 from .state import CohortState
+
+ELIGIBILITY_POLICIES = (STRICT, LEGACY, BLOCK)
+# A block counts as partly treated when its treated area falls short of its scheduled area by
+# more than this, in hectares; it absorbs floating-point noise in the area fractions.
+PARTIAL_TOLERANCE: float = 1e-9
 
 
 class CompiledTreatmentsError(ValueError):
@@ -95,8 +120,9 @@ class TreatmentDefinition:
     begin : int
         First age of the compiled window in which the optimizer may schedule the treatment.
     end : int
-        Last age of that window. The simulator and the process path apply a treatment
-        wherever the track offers it and do not read the window; the optimizer does.
+        Last age of that window. The legacy policy applies a treatment wherever the track
+        offers it and does not read the window; the strict policy requires the age to be
+        inside it.
     retain : int
         Compiled retention value. Neither the simulator nor the process path reads it.
     """
@@ -117,13 +143,18 @@ class CompiledTreatments:
     Parameters
     ----------
     definitions : mapping of (int, str) to TreatmentDefinition
-        Keyed by ``(track_id, treatment)``.
+        Keyed by ``(track_id, treatment)``; the last compiled row of a key, which the legacy
+        policy applies.
     curves : CurveTable
         The compiled curves, evaluated exactly as the conventional simulator evaluates them.
+    windows : TreatmentWindows or None
+        Every compiled row with its age window. None when the table carries no age bounds, in
+        which case only the legacy policy is available.
     """
 
     definitions: Mapping[tuple[int, str], TreatmentDefinition]
     curves: CurveTable
+    windows: TreatmentWindows | None = None
 
     @classmethod
     def from_tables(
@@ -187,7 +218,24 @@ class CompiledTreatments:
                 end=_as_int(getattr(row, "end", 0), "end"),
                 retain=_as_int(getattr(row, "retain", 0), "retain"),
             )
-        return cls(definitions=definitions, curves=CurveTable.from_curves(curves))
+        try:
+            windows: TreatmentWindows | None = TreatmentWindows.from_frame(treatments)
+        except TreatmentWindowError:
+            # A table without age bounds cannot be resolved by age; the legacy policy stays
+            # available and the strict policy is refused rather than guessed.
+            windows = None
+        return cls(definitions=definitions, curves=CurveTable.from_curves(curves), windows=windows)
+
+    @property
+    def strict_available(self) -> bool:
+        """Return whether the compiled table carries age windows.
+
+        Returns
+        -------
+        bool
+            True when age-aware resolution is possible.
+        """
+        return self.windows is not None
 
     def offers(self, track: int, treatment: str) -> bool:
         """Return whether a track offers a treatment.
@@ -207,7 +255,7 @@ class CompiledTreatments:
         return (int(track), treatment) in self.definitions
 
     def definition(self, track: int, treatment: str) -> TreatmentDefinition | None:
-        """Return the definition of a treatment on a track.
+        """Return the legacy definition of a treatment on a track.
 
         Parameters
         ----------
@@ -219,9 +267,107 @@ class CompiledTreatments:
         Returns
         -------
         TreatmentDefinition or None
-            The definition, or None when the track does not offer the treatment.
+            The last compiled row of the key, or None when the track does not offer it.
         """
         return self.definitions.get((int(track), treatment))
+
+    def resolve(self, track: int, treatment: str, age: float) -> Resolution:
+        """Resolve a treatment against a cohort's pre-event age.
+
+        Parameters
+        ----------
+        track : int
+            The track identifier.
+        treatment : str
+            The treatment name.
+        age : float
+            The cohort's age before the event.
+
+        Returns
+        -------
+        Resolution
+            The status and the window to apply.
+
+        Raises
+        ------
+        CompiledTreatmentsError
+            When the compiled table carries no age windows.
+        """
+        if self.windows is None:
+            raise CompiledTreatmentsError(
+                "the compiled treatments table has no begin/end columns, so a treatment "
+                "cannot be resolved by age; use the legacy policy"
+            )
+        return self.windows.resolve(track, treatment, age)
+
+    def definition_for(
+        self, track: int, treatment: str, age: float, eligibility: str = STRICT
+    ) -> tuple[TreatmentDefinition | None, Resolution | None]:
+        """Return the definition a policy applies to a cohort, and its resolution.
+
+        Parameters
+        ----------
+        track : int
+            The track identifier.
+        treatment : str
+            The treatment name.
+        age : float
+            The cohort's age before the event.
+        eligibility : str, optional
+            ``strict`` or ``legacy``.
+
+        Returns
+        -------
+        tuple of (TreatmentDefinition or None, Resolution or None)
+            The definition to apply, and the age resolution when the table has windows.
+
+        Raises
+        ------
+        CompiledTreatmentsError
+            When the policy is unknown, or strict is asked of a table without windows.
+        """
+        if eligibility not in ELIGIBILITY_POLICIES:
+            raise CompiledTreatmentsError(
+                f"eligibility must be one of {', '.join(ELIGIBILITY_POLICIES)}"
+            )
+        if eligibility == LEGACY:
+            resolution = (
+                self.windows.resolve(track, treatment, age) if self.windows is not None else None
+            )
+            return self.definitions.get((int(track), treatment)), resolution
+        resolution = self.resolve(track, treatment, age)
+        window = resolution.window
+        if window is None:
+            return None, resolution
+        return self._definition_from_window(window), resolution
+
+    def _definition_from_window(self, window: TreatmentWindow) -> TreatmentDefinition:
+        """Return the definition a resolved window implies.
+
+        The compiled products table is keyed by ``(track_id, treatment)`` and carries no age
+        window, so the products of a key are the same for every window of that key.
+
+        Parameters
+        ----------
+        window : TreatmentWindow
+            The resolved window.
+
+        Returns
+        -------
+        TreatmentDefinition
+            The definition, with the products of its key.
+        """
+        legacy = self.definitions.get((window.track_id, window.treatment))
+        products = () if legacy is None else legacy.products
+        return TreatmentDefinition(
+            new_track=window.new_track,
+            new_offset=window.new_offset,
+            relative=window.relative,
+            products=tuple(products),
+            begin=window.begin,
+            end=window.end,
+            retain=window.retain,
+        )
 
     def harvest_report(
         self,
@@ -229,13 +375,16 @@ class CompiledTreatments:
         fragments: Iterable[int],
         treatment: str,
         fraction: float = 1.0,
+        eligibility: str = STRICT,
+        block_of_fragment: Mapping[int, int] | None = None,
     ) -> tuple[dict[str, float], dict[str, float]]:
         """Return the product values a treatment makes and the areas it acts on.
 
         A cohort contributes its area, which is its area fraction times the fragment area times
-        the harvested fraction, times the product curve at the cohort's current age. A cohort
-        whose track does not offer the treatment contributes nothing, which is what the
-        simulator does with a fragment whose track does not offer the treatment.
+        the harvested fraction, times the product curve at the cohort's current age. Under the
+        strict policy a cohort contributes only when its age resolves to a compiled window; a
+        cohort whose track does not offer the treatment, whose age is outside every window, or
+        whose eligible rows conflict contributes nothing and its area is reported by reason.
 
         Parameters
         ----------
@@ -247,25 +396,83 @@ class CompiledTreatments:
             The treatment name.
         fraction : float, optional
             The harvested fraction of each cohort (default 1.0).
+        eligibility : str, optional
+            ``strict`` or ``legacy``.
+        block_of_fragment : mapping of int to int or None, optional
+            Fragment to block, so a block that was only partly treated can be flagged. When
+            omitted, ``partial_block_count`` is 0.
 
         Returns
         -------
         tuple of (dict of str to float, dict of str to float)
-            The value of each product label, and the areas the treatment acts on:
-            ``scheduled_area_ha``, ``harvested_area_ha``, ``skipped_area_ha``, and
-            ``outside_window_area_ha``.
+            The value of each product label, and the areas the treatment acts on, including
+            ``partial_block_count``: the blocks whose treated area is below the area the event
+            scheduled on them.
+            ``scheduled_area_ha``, ``eligible_area_ha``, ``harvested_area_ha``,
+            ``skipped_area_ha``, ``skipped_outside_window_area_ha``,
+            ``skipped_conflict_area_ha``, ``outside_window_area_ha`` (the legacy last-row
+            diagnostic), ``outside_window_union_area_ha`` (outside every window of the key),
+            and one ``status_<name>_area_ha`` per resolution status.
+
+        Raises
+        ------
+        CompiledTreatmentsError
+            When the policy is unknown, or strict is asked of a table without windows.
         """
+        if eligibility not in ELIGIBILITY_POLICIES:
+            raise CompiledTreatmentsError(
+                f"eligibility must be one of {', '.join(ELIGIBILITY_POLICIES)}"
+            )
+        if eligibility in (STRICT, BLOCK) and self.windows is None:
+            raise CompiledTreatmentsError(
+                "the compiled treatments table has no begin/end columns, so the strict "
+                "and whole-block policies cannot be applied"
+            )
         wanted = {int(fragment) for fragment in fragments}
         frame = state.cohorts
         areas = {
             "scheduled_area_ha": 0.0,
+            "eligible_area_ha": 0.0,
             "harvested_area_ha": 0.0,
             "skipped_area_ha": 0.0,
+            "skipped_outside_window_area_ha": 0.0,
+            "skipped_conflict_area_ha": 0.0,
             "outside_window_area_ha": 0.0,
+            "outside_window_union_area_ha": 0.0,
+            "managed_area_ha": 0.0,
+            "ineligible_managed_area_ha": 0.0,
+            "unmanaged_area_ha": 0.0,
+            "block_refused_area_ha": 0.0,
+            f"status_{ABSENT}_area_ha": 0.0,
+            f"status_{OUTSIDE}_area_ha": 0.0,
+            f"status_{SINGLE}_area_ha": 0.0,
+            f"status_{EQUIVALENT}_area_ha": 0.0,
+            f"status_{CONFLICT}_area_ha": 0.0,
+            "partial_block_count": 0.0,
         }
+        scheduled_by_block: dict[int, float] = {}
+        treated_by_block: dict[int, float] = {}
         totals: dict[str, float] = {}
         if frame.empty or not wanted:
             return totals, areas
+        # The whole-block policy refuses a block when one cohort whose track offers the treatment
+        # is ineligible, so the refused blocks are known before anything is applied.
+        refused_blocks: set[int] = set()
+        windows = self.windows
+        if eligibility == BLOCK and windows is not None:
+            for row in frame.itertuples(index=False):
+                fragment = int(str(row.fragment_id))
+                if fragment not in wanted:
+                    continue
+                block = None if block_of_fragment is None else block_of_fragment.get(fragment)
+                if block is None or block in refused_blocks:
+                    continue
+                track = _as_int(row.track_id, "track_id")
+                if self.definitions.get((track, treatment)) is None:
+                    continue
+                status = windows.resolve(track, treatment, _as_float(row.age, "age")).status
+                if status in (OUTSIDE, CONFLICT):
+                    refused_blocks.add(block)
         for row in frame.itertuples(index=False):
             fragment = int(str(row.fragment_id))
             if fragment not in wanted:
@@ -273,21 +480,110 @@ class CompiledTreatments:
             area = float(state.fragment_areas.get(fragment, 0.0))
             cohort_area = _as_float(row.area_fraction, "area_fraction") * area
             areas["scheduled_area_ha"] += cohort_area
-            definition = self.definition(_as_int(row.track_id, "track_id"), treatment)
-            if definition is None:
+            block = None if block_of_fragment is None else block_of_fragment.get(fragment)
+            if block is not None:
+                scheduled_by_block[block] = scheduled_by_block.get(block, 0.0) + cohort_area
+            track = _as_int(row.track_id, "track_id")
+            age = _as_float(row.age, "age")
+            legacy = self.definitions.get((track, treatment))
+            resolution = (
+                self.windows.resolve(track, treatment, age)
+                if self.windows is not None
+                else Resolution(ABSENT if legacy is None else SINGLE, None, ())
+            )
+            areas[f"status_{resolution.status}_area_ha"] += cohort_area
+            if legacy is None:
                 areas["skipped_area_ha"] += cohort_area
+                areas["unmanaged_area_ha"] += cohort_area
                 continue
+            areas["managed_area_ha"] += cohort_area
+            if resolution.status in (OUTSIDE, CONFLICT):
+                areas["ineligible_managed_area_ha"] += cohort_area
             weight = cohort_area * float(fraction)
+            outside_union = resolution.status == OUTSIDE
+            if outside_union:
+                areas["outside_window_union_area_ha"] += weight
+            if age < legacy.begin or age > legacy.end:
+                areas["outside_window_area_ha"] += weight
+            if block is not None and block in refused_blocks:
+                areas["block_refused_area_ha"] += cohort_area
+                continue
+            if eligibility in (STRICT, BLOCK):
+                if not resolution.eligible or resolution.window is None:
+                    if resolution.status == OUTSIDE:
+                        areas["skipped_outside_window_area_ha"] += cohort_area
+                    elif resolution.status == CONFLICT:
+                        areas["skipped_conflict_area_ha"] += cohort_area
+                    continue
+                definition = self._definition_from_window(resolution.window)
+            else:
+                definition = legacy
+            areas["eligible_area_ha"] += cohort_area
+            if block is not None:
+                treated_by_block[block] = treated_by_block.get(block, 0.0) + cohort_area
             if weight <= 0.0:
                 continue
             areas["harvested_area_ha"] += weight
-            age = _as_float(row.age, "age")
-            if age < definition.begin or age > definition.end:
-                areas["outside_window_area_ha"] += weight
             for curve_id, label in definition.products:
                 value = weight * self.curves.value(curve_id, age)
                 totals[label] = totals.get(label, 0.0) + value
+        areas["partial_block_count"] = float(
+            sum(
+                1
+                for block, scheduled in scheduled_by_block.items()
+                if scheduled > 0.0
+                and treated_by_block.get(block, 0.0) < scheduled - PARTIAL_TOLERANCE
+            )
+        )
         return totals, areas
+
+    def refused_blocks(
+        self,
+        state: CohortState,
+        fragments: Iterable[int],
+        treatment: str,
+        block_of_fragment: Mapping[int, int] | None,
+    ) -> set[int]:
+        """Return the blocks the whole-block policy refuses for a treatment.
+
+        Parameters
+        ----------
+        state : CohortState
+            The pre-treatment cohort state.
+        fragments : iterable of int
+            The fragments the event covers.
+        treatment : str
+            The treatment name.
+        block_of_fragment : mapping of int to int or None
+            Fragment to block; without it no block can be refused.
+
+        Returns
+        -------
+        set of int
+            The refused blocks.
+        """
+        windows = self.windows
+        if windows is None or block_of_fragment is None:
+            return set()
+        wanted = {int(fragment) for fragment in fragments}
+        refused: set[int] = set()
+        frame = state.cohorts
+        if frame.empty:
+            return refused
+        for row in frame.itertuples(index=False):
+            fragment = int(str(row.fragment_id))
+            if fragment not in wanted:
+                continue
+            block = block_of_fragment.get(fragment)
+            if block is None or block in refused:
+                continue
+            track = _as_int(row.track_id, "track_id")
+            if self.definitions.get((track, treatment)) is None:
+                continue
+            status = windows.resolve(track, treatment, _as_float(row.age, "age")).status
+            if status in (OUTSIDE, CONFLICT):
+                refused.add(block)
+        return refused
 
     def harvest_products(
         self,
@@ -295,6 +591,7 @@ class CompiledTreatments:
         fragments: Iterable[int],
         treatment: str,
         fraction: float = 1.0,
+        eligibility: str = STRICT,
     ) -> dict[str, float]:
         """Return the product values a treatment makes on the realized state.
 
@@ -308,11 +605,13 @@ class CompiledTreatments:
             The treatment name.
         fraction : float, optional
             The harvested fraction of each cohort (default 1.0).
+        eligibility : str, optional
+            ``strict`` or ``legacy``.
 
         Returns
         -------
         dict of str to float
             The value of each product label the treatment produces.
         """
-        products, _areas = self.harvest_report(state, fragments, treatment, fraction)
+        products, _areas = self.harvest_report(state, fragments, treatment, fraction, eligibility)
         return products

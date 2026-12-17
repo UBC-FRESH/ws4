@@ -17,10 +17,11 @@ from typing import Final
 import pandas as pd
 
 from ..schedule import period_alias_error
+from ..sim.treatment_windows import BLOCK, LEGACY, STRICT
 from .events import Attribute, Event
 from .process import DecisionSource, ProcessContext
 from .state import CohortState
-from .treatments import CompiledTreatments
+from .treatments import CompiledTreatments, TreatmentDefinition
 
 MANAGEMENT_PROCESS_ID: Final[str] = "management"
 MANAGEMENT_SOURCE: Final[str] = "ws4.ecosystem.management"
@@ -164,6 +165,11 @@ class ScheduleSource(DecisionSource):
         Compiled treatment and product definitions. When given, a harvest applies only to the
         cohorts whose track offers the treatment, takes the compiled target track and age, and
         reports the product values it makes on the pre-treatment state.
+    eligibility : str, optional
+        ``strict`` (default) treats a cohort only when its pre-event age falls inside a
+        compiled window of its track's treatment and the eligible rows agree; ``legacy``
+        applies the last compiled row of the key at any age, which is the behaviour before
+        `UBC-FRESH/ws4#1439` was fixed.
     batch : bool, optional
         Emit one event per treatment and year instead of one event per fragment (default
         True). The batch event names its blocks and applies the harvest in one vectorized
@@ -183,6 +189,10 @@ class ScheduleSource(DecisionSource):
     track_transitions: Mapping[tuple[int, str], int] = field(default_factory=dict)
     batch: bool = True
     treatments: CompiledTreatments | None = None
+    eligibility: str = STRICT
+    # Fragment to block, built once from ``block_fragments`` so a harvest event can flag the
+    # blocks it only partly treated.
+    _block_of_fragment: Mapping[int, int] = field(default_factory=dict, init=False, repr=False)
 
     process_id: str = MANAGEMENT_PROCESS_ID
     phases: tuple[str, ...] = ("treatment",)
@@ -202,6 +212,17 @@ class ScheduleSource(DecisionSource):
         object.__setattr__(
             self, "harvest_fraction", _probability(self.harvest_fraction, "harvest_fraction")
         )
+        if self.eligibility not in (STRICT, LEGACY, BLOCK):
+            raise ManagementError(f"eligibility must be {STRICT}, {LEGACY}, or {BLOCK}")
+        if (
+            self.eligibility in (STRICT, BLOCK)
+            and self.treatments is not None
+            and not self.treatments.strict_available
+        ):
+            raise ManagementError(
+                "the compiled treatments table has no begin/end columns, so the strict "
+                "eligibility policy cannot be applied"
+            )
         cleaned: dict[int, tuple[tuple[str, int], ...]] = {}
         for block, items in self.schedule.items():
             if block <= 0:
@@ -240,6 +261,11 @@ class ScheduleSource(DecisionSource):
         unknown = sorted(set(cleaned) - set(mapping))
         if unknown:
             raise ManagementError(f"schedule blocks have no fragment mapping: {unknown}")
+        object.__setattr__(
+            self,
+            "_block_of_fragment",
+            {fragment: block for block, fragments in mapping.items() for fragment in fragments},
+        )
 
     def _harvest_event_parts(
         self, state: CohortState, treatment: str, fragments: Sequence[int]
@@ -248,8 +274,8 @@ class ScheduleSource(DecisionSource):
 
         With compiled treatment definitions the area is the area of the cohorts the treatment
         actually acts on, and the attributes carry the product values and the areas the
-        treatment scheduled, harvested, skipped, and applied outside its compiled age window.
-        Without them the area is the area of the fragments the event covers.
+        treatment scheduled, harvested, skipped by reason, and exposed outside the compiled
+        age windows. Without them the area is the area of the fragments the event covers.
 
         Parameters
         ----------
@@ -273,7 +299,12 @@ class ScheduleSource(DecisionSource):
             area = float(sum(state.fragment_areas[fragment] for fragment in fragments))
             return area, tuple(attributes)
         products, areas = self.treatments.harvest_report(
-            state, fragments, treatment, self.harvest_fraction
+            state,
+            fragments,
+            treatment,
+            self.harvest_fraction,
+            self.eligibility,
+            self._block_of_fragment,
         )
         attributes.extend((label, float(value)) for label, value in sorted(products.items()))
         attributes.extend((name, float(value)) for name, value in sorted(areas.items()))
@@ -393,16 +424,39 @@ class ScheduleSource(DecisionSource):
         group = frame.loc[mask]
         if group.empty:
             return state
+        source_tracks = (
+            [_track_key(value) if pd.notna(value) else 0 for value in group["track_id"].tolist()]
+            if has_track
+            else []
+        )
+        source_ages = [int(value) for value in group["age"].tolist()]
+        definitions: list[TreatmentDefinition | None] = []
         if self.treatments is not None:
             if not has_track:
                 raise ManagementError("compiled treatments need cohort track ids")
-            offered = [
-                self.treatments.offers(_track_key(value) if pd.notna(value) else 0, treatment)
-                for value in group["track_id"].tolist()
+            refused: set[int] = set()
+            if self.eligibility == BLOCK:
+                refused = self.treatments.refused_blocks(
+                    state, fragments, treatment, self._block_of_fragment
+                )
+            # The policy decides which cohorts the treatment acts on, from the same pre-event
+            # state the products are priced on: a cohort outside every compiled window keeps
+            # its state under the strict policy and is treated under the legacy one.
+            definitions = [
+                self.treatments.definition_for(track, treatment, age, self.eligibility)[0]
+                for track, age in zip(source_tracks, source_ages, strict=True)
+            ]
+            keep = [
+                definition is not None
+                and self._block_of_fragment.get(int(str(row.fragment_id))) not in refused
+                for definition, row in zip(definitions, group.itertuples(index=False), strict=True)
             ]
             group = group.loc[
-                [index for index, flag in zip(group.index, offered, strict=True) if flag]
+                [index for index, flag in zip(group.index, keep, strict=True) if flag]
             ]
+            source_tracks = [track for track, flag in zip(source_tracks, keep, strict=True) if flag]
+            source_ages = [age for age, flag in zip(source_ages, keep, strict=True) if flag]
+            definitions = [definition for definition in definitions if definition is not None]
             if group.empty:
                 return state
         removed = group["area_fraction"].astype(float) * fraction
@@ -411,7 +465,18 @@ class ScheduleSource(DecisionSource):
         drop = group.index[survivor <= FRACTION_TOLERANCE]
         new = group.loc[removed > FRACTION_TOLERANCE].copy()
         if not new.empty:
-            source_ages = [int(value) for value in new["age"].tolist()]
+            created = (removed > FRACTION_TOLERANCE).tolist()
+            new_ages = [age for age, flag in zip(source_ages, created, strict=True) if flag]
+            new_tracks = (
+                [track for track, flag in zip(source_tracks, created, strict=True) if flag]
+                if has_track
+                else []
+            )
+            new_definitions = (
+                [definition for definition, flag in zip(definitions, created, strict=True) if flag]
+                if self.treatments is not None
+                else []
+            )
             new["age"] = 0
             new["area_fraction"] = removed.loc[new.index]
             new["biomass_t_ha"] = 0.0
@@ -419,28 +484,21 @@ class ScheduleSource(DecisionSource):
             new["snag_t_ha"] = 0.0
             new["attributes_json"] = "{}"
             if has_track:
-                source_tracks = [
-                    _track_key(value) if pd.notna(value) else 0
-                    for value in new["track_id"].tolist()
-                ]
                 if self.treatments is not None:
-                    definitions = [
-                        self.treatments.definition(track, treatment) for track in source_tracks
-                    ]
                     new["track_id"] = [
                         definition.new_track if definition is not None else track
-                        for track, definition in zip(source_tracks, definitions, strict=True)
+                        for track, definition in zip(new_tracks, new_definitions, strict=True)
                     ]
                     new["age"] = [
                         age + definition.new_offset
                         if definition is not None and definition.relative
                         else (definition.new_offset if definition is not None else 0)
-                        for age, definition in zip(source_ages, definitions, strict=True)
+                        for age, definition in zip(new_ages, new_definitions, strict=True)
                     ]
                 else:
                     new["track_id"] = [
                         self.track_transitions.get((track, treatment), track)
-                        for track in source_tracks
+                        for track in new_tracks
                     ]
             maximum = group.groupby("fragment_id")["cohort_id"].max()
             new["cohort_id"] = (

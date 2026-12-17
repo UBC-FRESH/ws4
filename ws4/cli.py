@@ -273,6 +273,24 @@ def simulate(
         "--resilience",
         help="Compute connectivity, age-class, and fragmentation accounts (requires --topology).",
     ),
+    treatment_eligibility: str = typer.Option(
+        "strict",
+        "--treatment-eligibility",
+        help=(
+            "strict: apply a treatment only when the fragment's pre-event age is inside a "
+            "compiled window; legacy: apply the last compiled row of the key at any age."
+        ),
+    ),
+    treatment_report: Path = typer.Option(
+        None,
+        "--treatment-report",
+        help="Write the per-block treatment eligibility report to this CSV.",
+    ),
+    final_state: Path = typer.Option(
+        None,
+        "--final-state",
+        help="Write each fragment's final track and age to this CSV.",
+    ),
 ) -> None:
     """Simulate a schedule over a compiled dataset and write a run directory."""
     if (dhi_values is None) != (dhi_metadata is None):
@@ -296,7 +314,7 @@ def simulate(
         )
     except (DhiError, StructureHabitatError) as error:
         raise typer.BadParameter(str(error)) from error
-    sim = Simulator.from_dataset(dataset)
+    sim = Simulator.from_dataset(dataset, treatment_eligibility=treatment_eligibility)
     elements = load_edge_elements(edge_elements) if edge_elements is not None else ()
     config = load_route_config(route_config) if route_config is not None else None
     sim.run(
@@ -318,6 +336,8 @@ def simulate(
         dhi_account=dhi_account,
         structure_habitat_account=structure_account,
         resilience=resilience,
+        treatment_report=treatment_report,
+        final_state=final_state,
     )
     print(f"[bold green]Simulation complete[/] → {out}")
 
@@ -3074,6 +3094,14 @@ def ecosystem_run_dataset(
         None, "--max-blocks", help="Keep only this many blocks for a bounded run."
     ),
     seed: int = typer.Option(1, "--seed", help="Random-tape seed."),
+    treatment_eligibility: str = typer.Option(
+        "strict",
+        "--treatment-eligibility",
+        help=(
+            "strict: treat a cohort only when its pre-event age is inside a compiled window; "
+            "legacy: apply the last compiled row of the key at any age."
+        ),
+    ),
     json_output: bool = typer.Option(False, "--json", help="Emit a stable JSON summary."),
 ) -> None:
     """Run a schedule through the process engine directly from a compiled dataset."""
@@ -3127,6 +3155,7 @@ def ecosystem_run_dataset(
                 batch=batch_regeneration,
             ),
             batch_succession=batch_succession,
+            eligibility=treatment_eligibility,
             seed=seed,
         )
     except (ManagementError, ProcessDatasetError, ValueError) as error:

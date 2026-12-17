@@ -581,7 +581,8 @@ class CompactCandidates:
 
     def __iter__(self) -> Iterator[int]:
         """Iterate over block ids."""
-        return iter(self.blocks.tolist())
+        values: list[int] = self.blocks.tolist()
+        return iter(values)
 
     def __len__(self) -> int:
         """Return the number of blocks."""

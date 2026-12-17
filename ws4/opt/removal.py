@@ -332,7 +332,8 @@ def _objective(values: np.ndarray, targets: Sequence[Target]) -> np.ndarray:
     priorities = np.array([target.priority for target in targets], dtype=np.float64)
     highest = float(np.max(priorities))
     weights = np.power(PRIORITY_SCALE, highest - priorities)
-    return penalties @ weights
+    objective: np.ndarray = penalties @ weights
+    return objective
 
 
 def _greedy_keep(effects: RemovalEffects) -> np.ndarray | None:

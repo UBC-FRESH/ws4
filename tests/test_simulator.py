@@ -332,9 +332,10 @@ def test_a_product_criterion_is_a_flow_in_the_treatment_year(tmp_path: Path) -> 
     product = simulator.block_criteria_series(1, (("CC", 2),), "product.Volume", 6)
     assert product[2] > 0.0
     assert all(product[year] == 0.0 for year in (0, 1, 3, 4, 5)), product
-    # a feature read over the same chain is a level, non-zero in the years after the treatment too
+    # a feature read over the same chain is a level: the stand is age 0 in the treatment year, on
+    # a curve that starts at 0, and it grows from there
     feature = simulator.block_criteria_series(1, (("CC", 2),), "feature.Volume", 6)
-    assert feature[2] > 0.0
+    assert feature[2] == 0.0
     assert feature[4] > 0.0
 
 

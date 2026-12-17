@@ -284,12 +284,12 @@ def _describe_option(
             if event_offset < current_start or event_offset >= years:
                 continue
             age = current_age + event_offset - current_start
-            transition = simulator._treatment_by_key.get((current_track, treatment))  # type: ignore[attr-defined]
+            transition = simulator._transition_for(current_track, treatment, age)  # type: ignore[attr-defined]
             if transition is None:
                 continue
             events.append(Event(event_offset, current_track, treatment, age, float(area)))
             current_track = int(transition[0])
-            current_age = int(transition[1])
+            current_age = age + int(transition[1]) if transition[2] else int(transition[1])
             current_start = event_offset
             segments.append(Segment(event_offset, current_track, current_age, float(area)))
         grouped_segments.append(tuple(segments))
@@ -1691,7 +1691,7 @@ def _append_option_arrays(
             if event_at < current_start or event_at >= years:
                 continue
             age = current_age + event_at - current_start
-            transition = simulator._treatment_by_key.get((current_track, treatment))  # type: ignore[attr-defined]
+            transition = simulator._transition_for(current_track, treatment, age)  # type: ignore[attr-defined]
             if transition is None:
                 continue
             event_offset.append(event_at)
@@ -1700,7 +1700,7 @@ def _append_option_arrays(
             event_label.append(labels.setdefault(treatment, len(labels)))
             event_area.append(float(area))
             current_track = int(transition[0])
-            current_age = int(transition[1])
+            current_age = age + int(transition[1]) if transition[2] else int(transition[1])
             current_start = event_at
             segment_start.append(event_at)
             segment_track.append(current_track)
