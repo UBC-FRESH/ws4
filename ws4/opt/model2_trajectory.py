@@ -778,7 +778,8 @@ def run_state_sa(
     def option(block: int) -> tuple[tuple[str, int], ...]:
         if index is not None:
             return index.chain(block, rng.randrange(index.option_count(block)))
-        return rng.choice(candidates[block])
+        chosen: tuple[tuple[str, int], ...] = rng.choice(candidates[block])
+        return chosen
 
     def random_move() -> dict[int, tuple[tuple[str, int], ...] | None]:
         """Propose a single-block assignment or a bounded LNS move."""
