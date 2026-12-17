@@ -259,8 +259,12 @@ class SplicedTimeline:
         segment = self.segments[max(0, index)]
         age = segment.age + offset - segment.start
         values = self.trajectory.feature_values.get(segment.track, {})
+        # Beyond the cached horizon the series ends; fall back to the curve rather than
+        # reporting a stand as valueless.
         return {
-            label: series[age] if 0 <= age < len(series) else 0.0
+            label: series[age]
+            if 0 <= age < len(series)
+            else self.trajectory._feature(segment.track, age, label)
             for label, series in values.items()
         }
 

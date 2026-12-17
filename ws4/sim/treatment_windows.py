@@ -17,6 +17,13 @@ Two policies are named:
 ``legacy``
     The historical behaviour: the last row for the key wins and applies at any age. It exists
     so an existing schedule replay can be reproduced; it is not the strict result.
+
+``block``
+    Whole-block eligibility. A block is treated only when every fragment whose track offers the
+    treatment is inside a compiled window and the eligible rows agree; if one managed fragment is
+    ineligible, the whole block is refused for that treatment. Fragments whose track does not
+    offer the treatment are not part of the test, so the separation between inventory fragments
+    and management blocks is kept.
 """
 
 from __future__ import annotations
@@ -34,6 +41,7 @@ CONFLICT = "conflict"
 
 STRICT = "strict"
 LEGACY = "legacy"
+BLOCK = "block"
 
 ELIGIBLE_STATUSES = frozenset({SINGLE, EQUIVALENT})
 STATUSES = (ABSENT, OUTSIDE, SINGLE, EQUIVALENT, CONFLICT)

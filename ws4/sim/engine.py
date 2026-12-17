@@ -57,6 +57,7 @@ from .curve import CurveTable
 from .kernels import HAVE_NUMBA, ProductKernel
 from .treatment_windows import (
     ABSENT,
+    BLOCK,
     CONFLICT,
     EQUIVALENT,
     LEGACY,
@@ -105,15 +106,16 @@ class Simulator:
             ``strict`` (default) applies a treatment only when the fragment's pre-event age
             falls inside a compiled window of its track's treatment and the eligible rows
             agree. ``legacy`` applies the last compiled row of the key at any age, which is
-            the behaviour before `UBC-FRESH/ws4#1439` was fixed.
+            the behaviour before `UBC-FRESH/ws4#1439` was fixed. ``block`` refuses the whole
+            block when one managed fragment is ineligible.
 
         Raises
         ------
         ValueError
             When the policy is unknown, or ``strict`` is asked of a table without age windows.
         """
-        if treatment_eligibility not in (STRICT, LEGACY):
-            raise ValueError(f"treatment_eligibility must be {STRICT} or {LEGACY}")
+        if treatment_eligibility not in (STRICT, LEGACY, BLOCK):
+            raise ValueError(f"treatment_eligibility must be {STRICT}, {LEGACY}, or {BLOCK}")
         self.treatment_eligibility = treatment_eligibility
         self.dataset_dir = Path(dataset_dir)
         self.fragments = pd.read_parquet(self.dataset_dir / "fragments.parquet")
@@ -387,6 +389,32 @@ class Simulator:
             return None
         return (window.new_track, window.new_offset, window.relative)
 
+    def _block_refused(self, tracks: np.ndarray, offsets: np.ndarray, treatment: str) -> bool:
+        """Return whether the whole-block policy refuses this treatment on these fragments.
+
+        Parameters
+        ----------
+        tracks : numpy.ndarray
+            The fragments' tracks before the event.
+        offsets : numpy.ndarray
+            The fragments' ages before the event.
+        treatment : str
+            The treatment name.
+
+        Returns
+        -------
+        bool
+            True when the policy is ``block`` and at least one fragment whose track offers the
+            treatment is outside every window or has conflicting eligible rows. Fragments whose
+            track does not offer the treatment are not part of the test.
+        """
+        if self.treatment_eligibility != BLOCK:
+            return False
+        return any(
+            self._status_for(int(track), treatment, int(offset)) in (OUTSIDE, CONFLICT)
+            for track, offset in zip(tracks, offsets, strict=True)
+        )
+
     def _status_for(self, track: int, treatment: str, age: float) -> str:
         """Return the eligibility status of a treatment on a fragment.
 
@@ -580,17 +608,33 @@ class Simulator:
         for row in schedule[schedule["offset"] == offset].itertuples(index=False):
             block_id = _as_int(row.block_id)
             label = str(row.treatment)
-            for index in by_block.get(block_id, []):
+            indices = by_block.get(block_id, [])
+            statuses = [
+                self._status_for(int(tracks[index]), label, int(offsets[index]))
+                for index in indices
+            ]
+            refused_block = self._block_refused(
+                tracks[indices] if indices else tracks[:0],
+                offsets[indices] if indices else offsets[:0],
+                label,
+            )
+            for position, index in enumerate(indices):
                 key = (int(tracks[index]), label)
                 fragment_offset = int(offsets[index])
                 area = float(areas[index])
-                status = self._status_for(key[0], label, fragment_offset)
-                transition = self._transition_for(key[0], label, fragment_offset)
+                status = statuses[position]
+                transition = (
+                    None if refused_block else self._transition_for(key[0], label, fragment_offset)
+                )
                 bucket = report.setdefault(
                     (int(offset), block_id, label),
                     {
                         "scheduled_area_ha": 0.0,
                         "treated_area_ha": 0.0,
+                        "managed_area_ha": 0.0,
+                        "ineligible_managed_area_ha": 0.0,
+                        "unmanaged_area_ha": 0.0,
+                        "block_refused_area_ha": 0.0,
                         f"status_{ABSENT}_area_ha": 0.0,
                         f"status_{OUTSIDE}_area_ha": 0.0,
                         f"status_{SINGLE}_area_ha": 0.0,
@@ -600,6 +644,14 @@ class Simulator:
                 )
                 bucket["scheduled_area_ha"] += area
                 bucket[f"status_{status}_area_ha"] += area
+                if status == ABSENT:
+                    bucket["unmanaged_area_ha"] += area
+                else:
+                    bucket["managed_area_ha"] += area
+                    if status in (OUTSIDE, CONFLICT):
+                        bucket["ineligible_managed_area_ha"] += area
+                if refused_block:
+                    bucket["block_refused_area_ha"] += area
                 if transition is None:
                     continue
                 bucket["treated_area_ha"] += area
@@ -774,7 +826,12 @@ class Simulator:
         positions = self._block_index().get(int(block_id), [])
         if not positions:
             return {}
-        by_year = {int(year): str(treatment) for treatment, year in events}
+        # A year can carry more than one treatment, applied in chain order; keying by year alone
+        # dropped all but the last, so the series priced neither the first treatment's products
+        # nor its transition.
+        by_year: dict[int, list[str]] = {}
+        for treatment, year in events:
+            by_year.setdefault(int(year), []).append(str(treatment))
         arrays_track, arrays_offset, arrays_area = self._fragment_arrays()
         tracks = np.asarray(arrays_track[positions], dtype=np.int64)
         offsets = np.asarray(arrays_offset[positions], dtype=np.int64)
@@ -793,29 +850,34 @@ class Simulator:
             # harvested. Reading it as a level is not a small error but a different quantity.
             flow = np.zeros(years, dtype=np.float64)
             cursor = 0
-            for event_year, treatment in sorted(by_year.items()):
+            for event_year, treatments in sorted(by_year.items()):
                 if event_year >= years:
                     break
                 if event_year > cursor:
                     offsets = offsets + (event_year - cursor)
                     cursor = event_year
                 produced = 0.0
-                covered = 0.0
-                for index in range(count):
-                    key = (int(tracks[index]), treatment)
-                    transition = self._transition_for(key[0], key[1], int(offsets[index]))
-                    if transition is None:
+                for treatment in treatments:
+                    if self._block_refused(tracks, offsets, treatment):
                         continue
-                    offset = int(offsets[index])
-                    for curve_id, product_label in self._products_by_key.get(key, []):
-                        if product_label == label:
-                            produced += float(areas[index]) * self._curve_value(curve_id, offset)
-                            covered += float(areas[index])
-                    tracks[index] = transition[0]
-                    offsets[index] = (
-                        offsets[index] + transition[1] if transition[2] else transition[1]
-                    )
-                flow[event_year] = produced / covered if covered > 0.0 else 0.0
+                    for index in range(count):
+                        key = (int(tracks[index]), treatment)
+                        transition = self._transition_for(key[0], key[1], int(offsets[index]))
+                        if transition is None:
+                            continue
+                        offset = int(offsets[index])
+                        for curve_id, product_label in self._products_by_key.get(key, []):
+                            if product_label == label:
+                                produced += float(areas[index]) * self._curve_value(
+                                    curve_id, offset
+                                )
+                        tracks[index] = transition[0]
+                        offsets[index] = (
+                            offsets[index] + transition[1] if transition[2] else transition[1]
+                        )
+                # The criterion is a share of the block, as in ``block_criteria``: the
+                # denominator is the block's whole area, not the area the treatments covered.
+                flow[event_year] = produced / total_area
             return dict(enumerate(flow.tolist()))
         label_row = self._label_row
         rows = np.zeros((years, count), dtype=np.int64)
@@ -836,26 +898,31 @@ class Simulator:
             if stop <= start:
                 return
             rows[start:stop] = current
-            ages[start:stop] = offset_vec + steps[start:stop, None]
+            # ``offset_vec`` holds each fragment's age at ``start``; the trajectory runs from
+            # there, so the years after an event read the curve at the age the stand really has.
+            ages[start:stop] = offset_vec + (steps[start:stop, None] - start)
             present[start:stop] = has
 
         cursor = 0
-        for event_year, treatment in sorted(by_year.items()):
+        for event_year, treatments in sorted(by_year.items()):
             if event_year >= years:
                 break
             fill(cursor, event_year, offsets)
             offsets = offsets + (event_year - cursor)
-            for index in range(count):
-                key = (int(tracks[index]), treatment)
-                transition = self._transition_for(key[0], key[1], int(offsets[index]))
-                if transition is not None:
-                    tracks[index] = transition[0]
-                    offsets[index] = (
-                        offsets[index] + transition[1] if transition[2] else transition[1]
-                    )
-                    row = label_row.get((transition[0], label))
-                    current[index] = 0 if row is None else row
-                    has[index] = row is not None
+            for treatment in treatments:
+                if self._block_refused(tracks, offsets, treatment):
+                    continue
+                for index in range(count):
+                    key = (int(tracks[index]), treatment)
+                    transition = self._transition_for(key[0], key[1], int(offsets[index]))
+                    if transition is not None:
+                        tracks[index] = transition[0]
+                        offsets[index] = (
+                            offsets[index] + transition[1] if transition[2] else transition[1]
+                        )
+                        row = label_row.get((transition[0], label))
+                        current[index] = 0 if row is None else row
+                        has[index] = row is not None
             cursor = event_year
         fill(cursor, years, offsets)
         values = self._curve_table.gather(rows.reshape(-1), ages.reshape(-1)).reshape(years, count)
@@ -952,6 +1019,8 @@ class Simulator:
                 step_treatments = by_offset.get(step)
                 if step_treatments:
                     for treatment_label in step_treatments:
+                        if self._block_refused(tracks, offsets, treatment_label):
+                            continue
                         for index in range(len(positions)):
                             current = int(tracks[index])
                             transition = self._transition_for(
@@ -985,6 +1054,8 @@ class Simulator:
             treatments = by_offset.get(step)
             if treatments:
                 for treatment in treatments:
+                    if self._block_refused(tracks, offsets, treatment):
+                        continue
                     for index in range(len(positions)):
                         current = int(tracks[index])
                         transition = self._transition_for(current, treatment, int(offsets[index]))
@@ -1125,6 +1196,12 @@ class Simulator:
             after_offset = 0
             if applied and treatment is not None:
                 produced_at = offset + event_year
+                if self._block_refused(
+                    np.asarray([track], dtype=np.int64),
+                    np.asarray([produced_at], dtype=np.int64),
+                    treatment,
+                ):
+                    continue
                 transition = self._transition_for(track, treatment, produced_at)
                 if transition is not None:
                     after_track = transition[0]
@@ -1173,7 +1250,7 @@ class Simulator:
         positions = self._block_index().get(int(block_id), [])
         if not positions or not events:
             return {}
-        if HAVE_NUMBA:
+        if HAVE_NUMBA and self.treatment_eligibility != BLOCK:
             kernel = self._product_kernel
             if kernel is None or kernel.policy != self.treatment_eligibility:
                 kernel = ProductKernel(self)
@@ -1194,6 +1271,8 @@ class Simulator:
                 offsets = offsets + gap
                 current = offset
             for treatment in by_offset[offset]:
+                if self._block_refused(tracks, offsets, treatment):
+                    continue
                 for index in range(len(positions)):
                     key = (int(tracks[index]), treatment)
                     transition = self._transition_for(key[0], key[1], int(offsets[index]))

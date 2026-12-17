@@ -17,7 +17,7 @@ from typing import Final
 import pandas as pd
 
 from ..schedule import period_alias_error
-from ..sim.treatment_windows import LEGACY, STRICT
+from ..sim.treatment_windows import BLOCK, LEGACY, STRICT
 from .events import Attribute, Event
 from .process import DecisionSource, ProcessContext
 from .state import CohortState
@@ -212,10 +212,10 @@ class ScheduleSource(DecisionSource):
         object.__setattr__(
             self, "harvest_fraction", _probability(self.harvest_fraction, "harvest_fraction")
         )
-        if self.eligibility not in (STRICT, LEGACY):
-            raise ManagementError(f"eligibility must be {STRICT} or {LEGACY}")
+        if self.eligibility not in (STRICT, LEGACY, BLOCK):
+            raise ManagementError(f"eligibility must be {STRICT}, {LEGACY}, or {BLOCK}")
         if (
-            self.eligibility == STRICT
+            self.eligibility in (STRICT, BLOCK)
             and self.treatments is not None
             and not self.treatments.strict_available
         ):
@@ -434,6 +434,11 @@ class ScheduleSource(DecisionSource):
         if self.treatments is not None:
             if not has_track:
                 raise ManagementError("compiled treatments need cohort track ids")
+            refused: set[int] = set()
+            if self.eligibility == BLOCK:
+                refused = self.treatments.refused_blocks(
+                    state, fragments, treatment, self._block_of_fragment
+                )
             # The policy decides which cohorts the treatment acts on, from the same pre-event
             # state the products are priced on: a cohort outside every compiled window keeps
             # its state under the strict policy and is treated under the legacy one.
@@ -441,7 +446,11 @@ class ScheduleSource(DecisionSource):
                 self.treatments.definition_for(track, treatment, age, self.eligibility)[0]
                 for track, age in zip(source_tracks, source_ages, strict=True)
             ]
-            keep = [definition is not None for definition in definitions]
+            keep = [
+                definition is not None
+                and self._block_of_fragment.get(int(str(row.fragment_id))) not in refused
+                for definition, row in zip(definitions, group.itertuples(index=False), strict=True)
+            ]
             group = group.loc[
                 [index for index, flag in zip(group.index, keep, strict=True) if flag]
             ]

@@ -27,6 +27,7 @@ import pandas as pd
 from ..sim.curve import CurveTable
 from ..sim.treatment_windows import (
     ABSENT,
+    BLOCK,
     CONFLICT,
     EQUIVALENT,
     LEGACY,
@@ -40,7 +41,7 @@ from ..sim.treatment_windows import (
 )
 from .state import CohortState
 
-ELIGIBILITY_POLICIES = (STRICT, LEGACY)
+ELIGIBILITY_POLICIES = (STRICT, LEGACY, BLOCK)
 # A block counts as partly treated when its treated area falls short of its scheduled area by
 # more than this, in hectares; it absorbs floating-point noise in the area fractions.
 PARTIAL_TOLERANCE: float = 1e-9
@@ -422,10 +423,10 @@ class CompiledTreatments:
             raise CompiledTreatmentsError(
                 f"eligibility must be one of {', '.join(ELIGIBILITY_POLICIES)}"
             )
-        if eligibility == STRICT and self.windows is None:
+        if eligibility in (STRICT, BLOCK) and self.windows is None:
             raise CompiledTreatmentsError(
                 "the compiled treatments table has no begin/end columns, so the strict "
-                "policy cannot be applied"
+                "and whole-block policies cannot be applied"
             )
         wanted = {int(fragment) for fragment in fragments}
         frame = state.cohorts
@@ -438,6 +439,10 @@ class CompiledTreatments:
             "skipped_conflict_area_ha": 0.0,
             "outside_window_area_ha": 0.0,
             "outside_window_union_area_ha": 0.0,
+            "managed_area_ha": 0.0,
+            "ineligible_managed_area_ha": 0.0,
+            "unmanaged_area_ha": 0.0,
+            "block_refused_area_ha": 0.0,
             f"status_{ABSENT}_area_ha": 0.0,
             f"status_{OUTSIDE}_area_ha": 0.0,
             f"status_{SINGLE}_area_ha": 0.0,
@@ -450,6 +455,24 @@ class CompiledTreatments:
         totals: dict[str, float] = {}
         if frame.empty or not wanted:
             return totals, areas
+        # The whole-block policy refuses a block when one cohort whose track offers the treatment
+        # is ineligible, so the refused blocks are known before anything is applied.
+        refused_blocks: set[int] = set()
+        windows = self.windows
+        if eligibility == BLOCK and windows is not None:
+            for row in frame.itertuples(index=False):
+                fragment = int(str(row.fragment_id))
+                if fragment not in wanted:
+                    continue
+                block = None if block_of_fragment is None else block_of_fragment.get(fragment)
+                if block is None or block in refused_blocks:
+                    continue
+                track = _as_int(row.track_id, "track_id")
+                if self.definitions.get((track, treatment)) is None:
+                    continue
+                status = windows.resolve(track, treatment, _as_float(row.age, "age")).status
+                if status in (OUTSIDE, CONFLICT):
+                    refused_blocks.add(block)
         for row in frame.itertuples(index=False):
             fragment = int(str(row.fragment_id))
             if fragment not in wanted:
@@ -471,14 +494,21 @@ class CompiledTreatments:
             areas[f"status_{resolution.status}_area_ha"] += cohort_area
             if legacy is None:
                 areas["skipped_area_ha"] += cohort_area
+                areas["unmanaged_area_ha"] += cohort_area
                 continue
+            areas["managed_area_ha"] += cohort_area
+            if resolution.status in (OUTSIDE, CONFLICT):
+                areas["ineligible_managed_area_ha"] += cohort_area
             weight = cohort_area * float(fraction)
             outside_union = resolution.status == OUTSIDE
             if outside_union:
                 areas["outside_window_union_area_ha"] += weight
             if age < legacy.begin or age > legacy.end:
                 areas["outside_window_area_ha"] += weight
-            if eligibility == STRICT:
+            if block is not None and block in refused_blocks:
+                areas["block_refused_area_ha"] += cohort_area
+                continue
+            if eligibility in (STRICT, BLOCK):
                 if not resolution.eligible or resolution.window is None:
                     if resolution.status == OUTSIDE:
                         areas["skipped_outside_window_area_ha"] += cohort_area
@@ -506,6 +536,54 @@ class CompiledTreatments:
             )
         )
         return totals, areas
+
+    def refused_blocks(
+        self,
+        state: CohortState,
+        fragments: Iterable[int],
+        treatment: str,
+        block_of_fragment: Mapping[int, int] | None,
+    ) -> set[int]:
+        """Return the blocks the whole-block policy refuses for a treatment.
+
+        Parameters
+        ----------
+        state : CohortState
+            The pre-treatment cohort state.
+        fragments : iterable of int
+            The fragments the event covers.
+        treatment : str
+            The treatment name.
+        block_of_fragment : mapping of int to int or None
+            Fragment to block; without it no block can be refused.
+
+        Returns
+        -------
+        set of int
+            The refused blocks.
+        """
+        windows = self.windows
+        if windows is None or block_of_fragment is None:
+            return set()
+        wanted = {int(fragment) for fragment in fragments}
+        refused: set[int] = set()
+        frame = state.cohorts
+        if frame.empty:
+            return refused
+        for row in frame.itertuples(index=False):
+            fragment = int(str(row.fragment_id))
+            if fragment not in wanted:
+                continue
+            block = block_of_fragment.get(fragment)
+            if block is None or block in refused:
+                continue
+            track = _as_int(row.track_id, "track_id")
+            if self.definitions.get((track, treatment)) is None:
+                continue
+            status = windows.resolve(track, treatment, _as_float(row.age, "age")).status
+            if status in (OUTSIDE, CONFLICT):
+                refused.add(block)
+        return refused
 
     def harvest_products(
         self,

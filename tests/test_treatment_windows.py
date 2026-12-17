@@ -24,6 +24,7 @@ from ws4.sim import engine as sim_engine
 from ws4.sim.engine import Simulator
 from ws4.sim.treatment_windows import (
     ABSENT,
+    BLOCK,
     CONFLICT,
     EQUIVALENT,
     LEGACY,
@@ -814,6 +815,263 @@ def test_the_model2_block_cells_resolve_by_age(tmp_path: Path) -> None:
         1, [("CC", 0)], feature_offsets=set(), accounts={"product.Volume"}
     )
     assert (0, "product.Volume") not in outside
+
+
+# --------------------------------------------------------------------------
+# Chain helpers against the full replay (#1442)
+# --------------------------------------------------------------------------
+
+
+def _same_year_dataset(tmp_path: Path) -> Path:
+    """Compile a dataset with a fuel treatment and a clear-cut that can share a year.
+
+    Track 1 offers ``FT`` over ages 30 to 60, relative, and ``CC`` over ages 40 to 50, both
+    producing ``product.Volume``. Track 2 offers ``CC`` at any age up to 100 and carries the same
+    product and a feature curve that starts at zero.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        The temporary directory.
+
+    Returns
+    -------
+    Path
+        The compiled dataset directory.
+    """
+    return _dataset(
+        tmp_path,
+        pd.DataFrame(
+            [
+                _row(30, 60, new_track=1, offset=5, relative=1, track=1, treatment="FT"),
+                _row(40, 50, new_track=2, offset=0, track=1, treatment="CC"),
+                _row(0, 100, new_track=2, offset=0, track=2, treatment="CC"),
+            ]
+        ),
+        pd.DataFrame(
+            [
+                {"track_id": 1, "treatment": "CC", "label": "product.Volume", "curve_id": 2},
+                {"track_id": 1, "treatment": "FT", "label": "product.Volume", "curve_id": 2},
+                {"track_id": 2, "treatment": "CC", "label": "product.Volume", "curve_id": 2},
+            ]
+        ),
+    )
+
+
+def test_two_treatments_in_one_year_are_both_priced(tmp_path: Path) -> None:
+    """A year that carries two treatments prices both, in chain order."""
+    dataset = _same_year_dataset(tmp_path)
+    simulator = Simulator.from_dataset(dataset)
+    chain = [("FT", 3), ("CC", 3)]
+    cells = simulator.block_chain_products(1, chain)
+    # Year 3 finds age 43. FT prices 3 ha x 127.5 and leaves age 48 on track 1; CC then prices
+    # 3 ha x 140 on that age and moves the stand to track 2 at age 0.
+    assert cells == {(3, "product.Volume"): pytest.approx(382.5 + 420.0)}
+
+
+def test_a_product_criterion_is_a_share_of_the_whole_block(tmp_path: Path) -> None:
+    """A partly treated block divides its product by the block's area, not the treated area."""
+    dataset = _same_year_dataset(tmp_path)
+    simulator = Simulator.from_dataset(dataset)
+    _retarget(simulator, 2, block_id=1)  # a 2 ha fragment at age 60, outside the CC window
+    series = simulator.block_criteria_series(1, [("CC", 0)], "product.Volume", 3)
+    # Only the 3 ha fragment is treated: 3 x 120 = 360 over a 5 ha block.
+    assert series[0] == pytest.approx(72.0)
+    assert series[1] == 0.0
+
+
+def test_a_feature_series_reads_the_age_the_stand_has_after_an_event(tmp_path: Path) -> None:
+    """After an event the series counts years from the event, not from the horizon start."""
+    dataset = _same_year_dataset(tmp_path)
+    simulator = Simulator.from_dataset(dataset)
+    series = simulator.block_criteria_series(1, [("FT", 3), ("CC", 3)], "feature.Volume", 6)
+    # Years 0 to 2 read track 1's curve at ages 40, 41, 42.
+    assert series[0] == pytest.approx(120.0)
+    assert series[1] == pytest.approx(122.5)
+    assert series[2] == pytest.approx(125.0)
+    # Year 3 is the treatment year: the stand is age 0 on track 2, whose curve starts at 0.
+    assert series[3] == pytest.approx(0.0)
+    assert series[4] == pytest.approx(5.0)
+    assert series[5] == pytest.approx(10.0)
+
+
+def test_the_chain_helpers_match_a_full_replay_of_the_same_block(tmp_path: Path) -> None:
+    """The per-block helpers return what an independent replay of that block records."""
+    dataset = _same_year_dataset(tmp_path)
+    chain = [("FT", 3), ("CC", 3)]
+    for policy in (STRICT, LEGACY):
+        replayed = _replayed_products(dataset, policy, [(1, "FT", 3), (1, "CC", 3)], 6)
+        simulator = Simulator.from_dataset(dataset, treatment_eligibility=policy)
+        predicted = simulator.block_chain_products(1, chain)
+        assert predicted == {(3, "product.Volume"): pytest.approx(replayed[3])}
+        cells = simulator.block_chain(
+            1, chain, 6, feature_offsets=set(), accounts={"product.Volume"}
+        )
+        assert cells == predicted
+
+
+# --------------------------------------------------------------------------
+# The whole-block policy and the managed / unmanaged split
+# --------------------------------------------------------------------------
+
+
+def _block_dataset(tmp_path: Path) -> Path:
+    """Compile a dataset whose two fragments can share a block at different ages.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        The temporary directory.
+
+    Returns
+    -------
+    Path
+        The compiled dataset directory.
+    """
+    return _chain_dataset(tmp_path)
+
+
+def test_the_strict_policy_treats_only_the_eligible_fragment(tmp_path: Path) -> None:
+    """A block with one ineligible managed fragment loses that fragment and keeps the rest."""
+    dataset = _block_dataset(tmp_path)
+    simulator = Simulator.from_dataset(dataset)
+    _retarget(simulator, 2, block_id=1, age=55)  # between the two windows
+    simulator.apply_treatments(_schedule([(1, "CC", 0)]), 0)
+    report = simulator.treatment_report[0]
+    assert report["treated_area_ha"] == pytest.approx(3.0)
+    assert report["scheduled_area_ha"] == pytest.approx(5.0)
+    assert report["managed_area_ha"] == pytest.approx(5.0)
+    assert report["ineligible_managed_area_ha"] == pytest.approx(2.0)
+    assert report["unmanaged_area_ha"] == pytest.approx(0.0)
+    assert report["block_refused_area_ha"] == pytest.approx(0.0)
+    assert _fragments(simulator)[2] == (1, 55)  # the refused fragment keeps its state
+
+
+def test_the_block_policy_refuses_the_whole_block(tmp_path: Path) -> None:
+    """One ineligible managed fragment refuses the block, and nothing is produced."""
+    dataset = _block_dataset(tmp_path)
+    simulator = Simulator.from_dataset(dataset, treatment_eligibility=BLOCK)
+    _retarget(simulator, 2, block_id=1, age=55)
+    disturbed = simulator.apply_treatments(_schedule([(1, "CC", 0)]), 0)
+    report = simulator.treatment_report[0]
+    assert disturbed == set()
+    assert report["treated_area_ha"] == pytest.approx(0.0)
+    assert report["block_refused_area_ha"] == pytest.approx(5.0)
+    assert _products(simulator) == {}
+    assert _fragments(simulator) == {1: (1, 40), 2: (1, 55)}
+
+
+def test_an_unmanaged_fragment_does_not_refuse_the_block(tmp_path: Path) -> None:
+    """A fragment whose track does not offer the treatment is outside the block test."""
+    dataset = _block_dataset(tmp_path)
+    simulator = Simulator.from_dataset(dataset, treatment_eligibility=BLOCK)
+    _retarget(simulator, 2, block_id=1, track_id=9)  # a track that does not offer CC
+    simulator.apply_treatments(_schedule([(1, "CC", 0)]), 0)
+    report = simulator.treatment_report[0]
+    assert report["treated_area_ha"] == pytest.approx(3.0)
+    assert report["unmanaged_area_ha"] == pytest.approx(2.0)
+    assert report["block_refused_area_ha"] == pytest.approx(0.0)
+
+
+def test_the_block_policy_reaches_the_chain_helpers(tmp_path: Path) -> None:
+    """The per-block helpers refuse the block exactly as the replay does."""
+    dataset = _block_dataset(tmp_path)
+    simulator = Simulator.from_dataset(dataset, treatment_eligibility=BLOCK)
+    _retarget(simulator, 2, block_id=1, age=55)
+    assert simulator.block_chain_products(1, [("CC", 0)]) == {}
+
+
+def test_the_process_report_splits_managed_from_unmanaged() -> None:
+    """The process report names the managed, ineligible managed, and unmanaged areas."""
+    catalog = _catalog()
+    rows = pd.DataFrame(
+        [
+            {
+                "fragment_id": "1",
+                "cohort_id": "1",
+                "species": "PL",
+                "age": "45",
+                "area_fraction": "0.5",
+                "biomass_t_ha": "100.0",
+                "fuel_t_ha": "10.0",
+                "snag_t_ha": "0.0",
+                "attributes_json": "{}",
+                "track_id": "1",
+            },
+            {
+                "fragment_id": "1",
+                "cohort_id": "2",
+                "species": "PL",
+                "age": "55",
+                "area_fraction": "0.3",
+                "biomass_t_ha": "100.0",
+                "fuel_t_ha": "10.0",
+                "snag_t_ha": "0.0",
+                "attributes_json": "{}",
+                "track_id": "1",
+            },
+            {
+                "fragment_id": "1",
+                "cohort_id": "3",
+                "species": "PL",
+                "age": "45",
+                "area_fraction": "0.2",
+                "biomass_t_ha": "100.0",
+                "fuel_t_ha": "10.0",
+                "snag_t_ha": "0.0",
+                "attributes_json": "{}",
+                "track_id": "9",
+            },
+        ]
+    )
+    state = CohortState.from_tables(rows, StateSchema(variables={}, bridges=()), {1: 10.0})
+    products, areas = catalog.harvest_report(state, [1], "CC", 1.0, STRICT, {1: 7})
+    assert areas["scheduled_area_ha"] == pytest.approx(10.0)
+    assert areas["managed_area_ha"] == pytest.approx(8.0)
+    assert areas["ineligible_managed_area_ha"] == pytest.approx(3.0)
+    assert areas["unmanaged_area_ha"] == pytest.approx(2.0)
+    assert areas["harvested_area_ha"] == pytest.approx(5.0)
+    assert products["product.Volume"] == pytest.approx(5.0 * 132.5)
+
+
+def test_the_process_block_policy_refuses_the_whole_block() -> None:
+    """One ineligible managed cohort refuses the block in the process path too."""
+    catalog = _catalog()
+    rows = pd.DataFrame(
+        [
+            {
+                "fragment_id": "1",
+                "cohort_id": "1",
+                "species": "PL",
+                "age": "45",
+                "area_fraction": "1.0",
+                "biomass_t_ha": "100.0",
+                "fuel_t_ha": "10.0",
+                "snag_t_ha": "0.0",
+                "attributes_json": "{}",
+                "track_id": "1",
+            },
+            {
+                "fragment_id": "2",
+                "cohort_id": "1",
+                "species": "PL",
+                "age": "55",
+                "area_fraction": "1.0",
+                "biomass_t_ha": "100.0",
+                "fuel_t_ha": "10.0",
+                "snag_t_ha": "0.0",
+                "attributes_json": "{}",
+                "track_id": "1",
+            },
+        ]
+    )
+    state = CohortState.from_tables(rows, StateSchema(variables={}, bridges=()), {1: 5.0, 2: 5.0})
+    products, areas = catalog.harvest_report(state, [1, 2], "CC", 1.0, BLOCK, {1: 7, 2: 7})
+    assert products == {}
+    assert areas["harvested_area_ha"] == pytest.approx(0.0)
+    assert areas["block_refused_area_ha"] == pytest.approx(10.0)
+    assert areas["ineligible_managed_area_ha"] == pytest.approx(5.0)
+    assert catalog.refused_blocks(state, [1, 2], "CC", {1: 7, 2: 7}) == {7}
 
 
 def _context() -> ProcessContext:
