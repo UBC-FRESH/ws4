@@ -716,6 +716,16 @@ class GrowthConfig:
         Daily active-spread window. None preserves continuous spread. It requires
         ``weather_steps``, and it suspends spread outside the window without changing the
         elapsed calendar clock.
+    rain_aware_traversal : bool, optional
+        Apply the precipitation rule inside edge traversal. A hard stop cannot be crossed, so an
+        edge that meets one never completes; a pause suspends the traversal and resumes it at the
+        next weather step whose rolling window is below the threshold. Default False preserves the
+        archived behaviour, in which rain is checked only when a cell is popped and when a paused
+        arrival is shifted, so an edge can cross a rain interval.
+    final_area_from_arrivals : bool, optional
+        Report the final burned area and perimeter from the arrival field at the horizon instead of
+        from the last snapshot. Default False preserves the archived behaviour, which truncates the
+        final area at the last snapshot time and therefore depends on ``snapshot_interval_min``.
     """
 
     ignition_cells: tuple[tuple[int, int], ...]
@@ -742,6 +752,8 @@ class GrowthConfig:
     head_ros_multiplier: float = 1.0
     spotting: SpottingConfig | None = None
     diurnal: DiurnalSchedule | None = None
+    rain_aware_traversal: bool = False
+    final_area_from_arrivals: bool = False
 
     def __post_init__(self) -> None:
         """Validate the growth configuration."""
@@ -1573,6 +1585,39 @@ def _local_behaviour(
     return head_grid, lb_grid, azimuth_grid, representative
 
 
+def _rain_gate(
+    time_min: float,
+    rain_stopped: Callable[[float], bool] | None,
+    rain_resume_time: Callable[[float], float | None] | None,
+    rain_pauses_spread: bool,
+) -> float | None:
+    """Return the time to continue from when rain blocks spread, or infinity for a hard stop.
+
+    Parameters
+    ----------
+    time_min : float
+        Elapsed time at which the traversal is about to spread.
+    rain_stopped : callable or None
+        Rolling-window precipitation test; None disables the gate.
+    rain_resume_time : callable or None
+        First later weather step whose rolling window is below the threshold.
+    rain_pauses_spread : bool
+        Whether a rained-out front pauses instead of stopping.
+
+    Returns
+    -------
+    float or None
+        ``None`` when spread may continue; a resume time when a pause applies; infinity when a
+        hard stop ends the traversal.
+    """
+    if rain_stopped is None or not rain_stopped(time_min):
+        return None
+    if not rain_pauses_spread:
+        return math.inf
+    resumed = rain_resume_time(time_min) if rain_resume_time is not None else None
+    return math.inf if resumed is None else float(resumed)
+
+
 def _dynamic_arrival(
     behaviour: Callable[[int, int, int], tuple[float, float, EffectiveWind] | None],
     steps: tuple[WeatherStep, ...],
@@ -1583,12 +1628,27 @@ def _dynamic_arrival(
     direction: float,
     start_time: float,
     step_index: int,
+    *,
+    rain_stopped: Callable[[float], bool] | None = None,
+    rain_resume_time: Callable[[float], float | None] | None = None,
+    rain_pauses_spread: bool = False,
 ) -> float:
-    """Return the first arrival time along an edge with piecewise-constant weather."""
+    """Return the first arrival time along an edge with piecewise-constant weather.
+
+    The rain hooks are keyword-only and default to ``None``, which reproduces the archived
+    behaviour exactly: rain is not consulted inside the traversal.
+    """
     time = start_time
     remaining = distance
     index = step_index
     while index < len(steps):
+        gate = _rain_gate(time, rain_stopped, rain_resume_time, rain_pauses_spread)
+        if gate is not None:
+            if not math.isfinite(gate):
+                return math.inf
+            time = gate
+            index = max(0, bisect.bisect_right(starts, time) - 1)
+            continue
         value = behaviour(row, col, index)
         if value is None:
             return math.inf
@@ -1610,7 +1670,11 @@ def _dynamic_arrival(
             continue
         needed = remaining / ros
         if needed <= available:
-            return time + needed
+            arrival = time + needed
+            gate = _rain_gate(arrival, rain_stopped, rain_resume_time, rain_pauses_spread)
+            if gate is None:
+                return arrival
+            return gate if math.isfinite(gate) else math.inf
         remaining -= ros * available
         time = step_end
         index += 1
@@ -1628,6 +1692,10 @@ def _diurnal_arrival(
     start_time: float,
     schedule: DiurnalSchedule,
     horizon_min: float,
+    *,
+    rain_stopped: Callable[[float], bool] | None = None,
+    rain_resume_time: Callable[[float], float | None] | None = None,
+    rain_pauses_spread: bool = False,
 ) -> float:
     """Return the first arrival along an edge when spread is suspended outside a daily window.
 
@@ -1667,6 +1735,12 @@ def _diurnal_arrival(
     while True:
         if time >= horizon_min:
             return math.inf
+        gate = _rain_gate(time, rain_stopped, rain_resume_time, rain_pauses_spread)
+        if gate is not None:
+            if not math.isfinite(gate):
+                return math.inf
+            time = gate
+            continue
         index = bisect.bisect_right(starts, time) - 1
         if index >= len(steps):
             return math.inf
@@ -1690,7 +1764,11 @@ def _diurnal_arrival(
             continue
         needed = remaining / ros
         if needed <= available:
-            return time + needed
+            arrival = time + needed
+            gate = _rain_gate(arrival, rain_stopped, rain_resume_time, rain_pauses_spread)
+            if gate is None:
+                return arrival
+            return gate if math.isfinite(gate) else math.inf
         remaining -= ros * available
         time = segment_end
 
@@ -1794,6 +1872,101 @@ def _grow_fire_time_dependent(grid: SiteGrid, config: GrowthConfig) -> GrowthRes
                 return float(candidate)
         return None
 
+    def legacy_arrival(
+        row: int, col: int, distance: float, direction: float, time: float, step_index: int
+    ) -> float:
+        """Return the continuous-weather arrival, rain-gated when configured.
+
+        Parameters
+        ----------
+        row, col : int
+            Source cell.
+        distance : float
+            Edge length in metres.
+        direction : float
+            Edge direction in degrees.
+        time : float
+            Elapsed start time.
+        step_index : int
+            Weather step index at the start time.
+
+        Returns
+        -------
+        float
+            Elapsed arrival time, or infinity when the edge never completes.
+        """
+        if config.rain_aware_traversal:
+            return _dynamic_arrival(
+                behaviour,
+                steps,
+                starts,
+                row,
+                col,
+                distance,
+                direction,
+                time,
+                step_index,
+                rain_stopped=rain_stopped,
+                rain_resume_time=rain_resume_time,
+                rain_pauses_spread=config.rain_pauses_spread,
+            )
+        return _dynamic_arrival(
+            behaviour, steps, starts, row, col, distance, direction, time, step_index
+        )
+
+    def scheduled_arrival(
+        row: int, col: int, distance: float, direction: float, time: float
+    ) -> float:
+        """Return the diurnal arrival, rain-gated when configured.
+
+        Parameters
+        ----------
+        row, col : int
+            Source cell.
+        distance : float
+            Edge length in metres.
+        direction : float
+            Edge direction in degrees.
+        time : float
+            Elapsed start time.
+
+        Returns
+        -------
+        float
+            Elapsed arrival time, or infinity when the edge never completes.
+        """
+        schedule = config.diurnal
+        if schedule is None:
+            raise FireFuelError("scheduled_arrival requires a diurnal schedule")
+        if config.rain_aware_traversal:
+            return _diurnal_arrival(
+                behaviour,
+                steps,
+                starts,
+                row,
+                col,
+                distance,
+                direction,
+                time,
+                schedule,
+                config.max_time_min,
+                rain_stopped=rain_stopped,
+                rain_resume_time=rain_resume_time,
+                rain_pauses_spread=config.rain_pauses_spread,
+            )
+        return _diurnal_arrival(
+            behaviour,
+            steps,
+            starts,
+            row,
+            col,
+            distance,
+            direction,
+            time,
+            schedule,
+            config.max_time_min,
+        )
+
     spotting = config.spotting
     rng = np.random.default_rng(spotting.seed) if spotting is not None else None
     spot_ignitions: list[SpotIgnition] = []
@@ -1893,30 +2066,9 @@ def _grow_fire_time_dependent(grid: SiteGrid, config: GrowthConfig) -> GrowthRes
             distance = grid.cell_size_m * math.hypot(drow, dcol)
             direction = math.degrees(math.atan2(dcol, -drow)) % 360.0
             if config.diurnal is None:
-                arrival = _dynamic_arrival(
-                    behaviour,
-                    steps,
-                    starts,
-                    row,
-                    col,
-                    distance,
-                    direction,
-                    time,
-                    step_index,
-                )
+                arrival = legacy_arrival(row, col, distance, direction, time, step_index)
             else:
-                arrival = _diurnal_arrival(
-                    behaviour,
-                    steps,
-                    starts,
-                    row,
-                    col,
-                    distance,
-                    direction,
-                    time,
-                    config.diurnal,
-                    config.max_time_min,
-                )
+                arrival = scheduled_arrival(row, col, distance, direction, time)
             if config.rain_pauses_spread and rain_stopped(arrival):
                 shifted = rain_resume_time(arrival)
                 if shifted is None:
@@ -1971,7 +2123,17 @@ def _grow_fire_time_dependent(grid: SiteGrid, config: GrowthConfig) -> GrowthRes
             )
         )
         time_value += config.snapshot_interval_min
-    final = snapshots[-1] if snapshots else GrowthSnapshot(0.0, 0, 0.0, 0.0)
+    if config.final_area_from_arrivals:
+        burned_final = ignition <= config.max_time_min + 1e-12
+        area_final, perimeter_final = _area_and_perimeter(burned_final, grid)
+        final = GrowthSnapshot(
+            time_min=config.max_time_min,
+            burned_cells=int(burned_final.sum()),
+            area_ha=area_final,
+            perimeter_m=perimeter_final,
+        )
+    else:
+        final = snapshots[-1] if snapshots else GrowthSnapshot(0.0, 0, 0.0, 0.0)
     arrivals = ignition[np.isfinite(ignition)]
     elapsed_min = float(arrivals.max()) if arrivals.size else 0.0
     active_spread_min = (
@@ -2138,7 +2300,17 @@ def grow_fire(grid: SiteGrid, config: GrowthConfig) -> GrowthResult:
             )
         )
         time_value += config.snapshot_interval_min
-    final = snapshots[-1] if snapshots else GrowthSnapshot(0.0, 0, 0.0, 0.0)
+    if config.final_area_from_arrivals:
+        burned_final = ignition <= config.max_time_min + 1e-12
+        area_final, perimeter_final = _area_and_perimeter(burned_final, grid)
+        final = GrowthSnapshot(
+            time_min=config.max_time_min,
+            burned_cells=int(burned_final.sum()),
+            area_ha=area_final,
+            perimeter_m=perimeter_final,
+        )
+    else:
+        final = snapshots[-1] if snapshots else GrowthSnapshot(0.0, 0, 0.0, 0.0)
     arrivals = ignition[np.isfinite(ignition)]
     return GrowthResult(
         grid=grid,
