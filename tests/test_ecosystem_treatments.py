@@ -215,13 +215,30 @@ def test_the_report_separates_the_areas_a_harvest_acts_on() -> None:
 
 
 def test_the_report_flags_a_harvest_outside_the_compiled_window() -> None:
-    """A cohort older than the treatment's window is harvested and reported as outside it."""
+    """A cohort older than every window is skipped under strict and harvested under legacy."""
     catalog = CompiledTreatments.from_tables(*_tables())
     _inside, inside_areas = catalog.harvest_report(_state(age=45), [1], "FT")
     _outside, outside_areas = catalog.harvest_report(_state(age=80), [1], "FT")
     assert inside_areas["outside_window_area_ha"] == pytest.approx(0.0)
-    assert outside_areas["harvested_area_ha"] == pytest.approx(6.0)
-    assert outside_areas["outside_window_area_ha"] == pytest.approx(6.0)
+    assert inside_areas["harvested_area_ha"] == pytest.approx(6.0)
+    # Strict: nothing outside a window is harvested, and the exposure is reported by reason.
+    assert outside_areas["harvested_area_ha"] == pytest.approx(0.0)
+    assert outside_areas["skipped_outside_window_area_ha"] == pytest.approx(6.0)
+    assert outside_areas["outside_window_union_area_ha"] == pytest.approx(6.0)
+    # Legacy: the last row applies at any age and is reported against its own window.
+    _legacy, legacy_areas = catalog.harvest_report(_state(age=80), [1], "FT", 1.0, "legacy")
+    assert legacy_areas["harvested_area_ha"] == pytest.approx(6.0)
+    assert legacy_areas["outside_window_area_ha"] == pytest.approx(6.0)
+
+
+def test_overlapping_windows_that_disagree_are_refused() -> None:
+    """An age inside two windows with different transitions is a conflict, not a guess."""
+    catalog = CompiledTreatments.from_tables(*_tables())
+    products, areas = catalog.harvest_report(_state(age=40), [1], "FT")
+    assert products == {}
+    assert areas["harvested_area_ha"] == pytest.approx(0.0)
+    assert areas["skipped_conflict_area_ha"] == pytest.approx(6.0)
+    assert areas["status_conflict_area_ha"] == pytest.approx(6.0)
 
 
 def test_the_definition_carries_the_window_and_the_retention_value() -> None:

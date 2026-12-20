@@ -244,7 +244,8 @@ class SurrogateModel:
         hidden = np.tanh(features @ self.w1.T + self.b1)
         prob = _sigmoid(hidden @ self.w2 + self.b2)
         grid = prob.reshape(sample.shape)
-        return grid * (np.asarray(sample.fuel_index) > 0)
+        burned: np.ndarray = grid * (np.asarray(sample.fuel_index) > 0)
+        return burned
 
     def predict_mask(self, sample: SurrogateSample, *, threshold: float = 0.5) -> np.ndarray:
         """Return a thresholded burned mask for one sample.
