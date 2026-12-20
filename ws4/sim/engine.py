@@ -95,7 +95,7 @@ class Simulator:
         ``legacy`` applies the last compiled row of the key at any age.
     """
 
-    def __init__(self, dataset_dir: Path, treatment_eligibility: str = STRICT) -> None:
+    def __init__(self, dataset_dir: Path, treatment_eligibility: str = BLOCK) -> None:
         """Load the compiled dataset and initialize each fragment's offset age.
 
         Parameters
@@ -103,11 +103,12 @@ class Simulator:
         dataset_dir : Path
             The compiled dataset directory.
         treatment_eligibility : str, optional
-            ``strict`` (default) applies a treatment only when the fragment's pre-event age
-            falls inside a compiled window of its track's treatment and the eligible rows
-            agree. ``legacy`` applies the last compiled row of the key at any age, which is
-            the behaviour before `UBC-FRESH/ws4#1439` was fixed. ``block`` refuses the whole
-            block when one managed fragment is ineligible.
+            ``block`` (default) is the whole-block intersection: a treatment applies only when
+            every constituent fragment's track offers it, its own pre-event age lies inside a
+            compiled window of that track, and the eligible rows agree; otherwise the whole
+            block is refused and keeps its state. ``strict`` (nonstandard, historical audit)
+            treats the eligible fragments of a block and skips the rest. ``legacy`` (nonstandard,
+            historical audit) applies the last compiled row of the key at any age.
 
         Raises
         ------
@@ -178,10 +179,10 @@ class Simulator:
             )
         except TreatmentWindowError:
             self._treatment_windows = None
-        if self.treatment_eligibility == STRICT and self._treatment_windows is None:
+        if self.treatment_eligibility in (STRICT, BLOCK) and self._treatment_windows is None:
             raise ValueError(
-                "the compiled treatments table has no begin/end columns, so the strict "
-                "eligibility policy cannot be applied; use treatment_eligibility='legacy'"
+                "the compiled treatments table has no begin/end columns, so the strict and "
+                "whole-block policies cannot be applied; use treatment_eligibility='legacy'"
             )
         # One row per applied treatment, for the eligibility report.
         self.treatment_report: list[dict[str, object]] = []
@@ -341,7 +342,7 @@ class Simulator:
             )
 
     @classmethod
-    def from_dataset(cls, dataset_dir: Path, treatment_eligibility: str = STRICT) -> Simulator:
+    def from_dataset(cls, dataset_dir: Path, treatment_eligibility: str = BLOCK) -> Simulator:
         """Build a simulator that reads the given compiled dataset.
 
         Parameters
@@ -349,7 +350,7 @@ class Simulator:
         dataset_dir : Path
             The compiled dataset directory.
         treatment_eligibility : str, optional
-            ``strict`` (default) or ``legacy``; see :class:`Simulator`.
+            ``block`` (default), ``strict``, or ``legacy``; see :class:`Simulator`.
 
         Returns
         -------
@@ -392,6 +393,11 @@ class Simulator:
     def _block_refused(self, tracks: np.ndarray, offsets: np.ndarray, treatment: str) -> bool:
         """Return whether the whole-block policy refuses this treatment on these fragments.
 
+        The block is operable for a treatment only when every constituent fragment is: its own
+        track must offer the treatment, its own pre-event age must fall inside a compiled window
+        of that track, and the eligible rows must agree. A missing treatment on any fragment
+        vetoes the block as surely as an age outside its window.
+
         Parameters
         ----------
         tracks : numpy.ndarray
@@ -404,14 +410,13 @@ class Simulator:
         Returns
         -------
         bool
-            True when the policy is ``block`` and at least one fragment whose track offers the
-            treatment is outside every window or has conflicting eligible rows. Fragments whose
-            track does not offer the treatment are not part of the test.
+            True when the policy is ``block`` and at least one fragment is inoperable for the
+            treatment, for any reason.
         """
         if self.treatment_eligibility != BLOCK:
             return False
         return any(
-            self._status_for(int(track), treatment, int(offset)) in (OUTSIDE, CONFLICT)
+            self._status_for(int(track), treatment, int(offset)) not in (SINGLE, EQUIVALENT)
             for track, offset in zip(tracks, offsets, strict=True)
         )
 
@@ -1250,7 +1255,7 @@ class Simulator:
         positions = self._block_index().get(int(block_id), [])
         if not positions or not events:
             return {}
-        if HAVE_NUMBA and self.treatment_eligibility != BLOCK:
+        if HAVE_NUMBA:
             kernel = self._product_kernel
             if kernel is None or kernel.policy != self.treatment_eligibility:
                 kernel = ProductKernel(self)

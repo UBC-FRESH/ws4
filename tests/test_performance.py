@@ -26,9 +26,12 @@ def _dataset(tmp_path: Path, fragments: int = 0) -> Path:
             _FIXTURE / "recipe.xml", _FIXTURE / "fragments.csv", tmp_path / "compiled"
         )
     inventory = tmp_path / "fragments.csv"
-    bm.synthetic_fragments(fragments, max(1, fragments // 10), seed=1).to_csv(
-        inventory, index=False
-    )
+    frame = bm.synthetic_fragments(fragments, max(1, fragments // 10), seed=1)
+    # Every fragment must be operable for the treatment for its block to be, so keep them all
+    # on the treatment-bearing track and inside its age window for the ten-year horizon.
+    frame["IFM"] = "unmanaged"
+    frame["F_AGE"] = 40 + (frame["F_AGE"] % 70)
+    frame.to_csv(inventory, index=False)
     return build_canonical_dataset(_FIXTURE / "recipe.xml", inventory, tmp_path / "compiled")
 
 

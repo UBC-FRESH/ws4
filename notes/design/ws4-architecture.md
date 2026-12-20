@@ -161,7 +161,11 @@ Order per year:
 2. **Succession** — apply breakup and renewal rules; switch tracks and reset offset where the track
    requires it.
 3. **Treatments** — apply scheduled operations. A block's operability is the intersection of its
-   fragments' operability; if any fragment is inoperable, the block's operation set narrows or empties.
+   fragments' operability: every constituent fragment's own track must offer the treatment and
+   its own pre-event age must lie inside a compiled window, and a missing treatment on any
+   fragment vetoes the block as surely as an age outside its window. A refused block keeps its
+   state and makes no product; when every fragment qualifies each follows its own window's
+   transition.
 4. **Products and routes** — compute yields and route them to eligible destinations.
 5. **Spatial metrics** — compute patch metrics over blocks from aggregated state.
 6. **Accounts** — update summary, ratio, patch, and route accounts.

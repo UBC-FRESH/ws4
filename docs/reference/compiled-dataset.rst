@@ -72,6 +72,30 @@ Every table below is required, and its listed columns are required.
      - ``severity``, ``message``
      - Compile diagnostics.
 
+Treatment operability
+---------------------
+
+The ``treatments`` table gives every track its available treatments, each with an inclusive age
+window ``[begin, end]``, a destination track ``new_track`` and an age offset ``offset``
+(absolute, or added to the current age when ``relative`` is 1). Eligibility and operability are
+defined at the fragment level.
+
+**A block is operable for a treatment at a time only when every constituent fragment is.** Each
+fragment is tested at its own pre-event track and age: its track must offer the treatment, its
+age must fall inside a compiled window of that track, and the eligible rows must agree on the
+transition. A fragment whose track does not offer the treatment vetoes the block as surely as
+one outside its window. If a 40 ha block has 39.9 ha operable and 0.1 ha not, the treatable area
+is zero. A refused block keeps its state, makes no product and is reported with its refused area.
+
+When every fragment qualifies they can follow different transitions: each takes the destination
+track and age its own window names, and later rotations are tested on the states they reached.
+The optimizer generates candidate chains only from treatments that pass the same intersection, so
+an option it offers a block is one the replay will apply.
+
+The default policy is ``block``. Two nonstandard modes remain for historical audit only:
+``strict`` treats the operable fragments of a block and skips the rest, and ``legacy`` applies
+the last compiled row of a ``(track, treatment)`` key at any age.
+
 Invariants
 ----------
 

@@ -134,8 +134,8 @@ def test_a_split_block_without_a_track_column_is_refused(tmp_path: Path) -> None
         ingest_legacy_matrix(matrix, without_track, tmp_path / "compiled")
 
 
-def test_candidates_use_a_treatment_bearing_split_fragment(tmp_path: Path) -> None:
-    """A split block with a treatment-less first fragment still has candidates."""
+def test_candidates_veto_a_split_block_with_an_untreatable_fragment(tmp_path: Path) -> None:
+    """A split block with a treatment-less fragment has no candidates: the intersection is empty."""
     matrix, with_track, _without_track = _write_split_matrix(tmp_path)
     names = pd.read_csv(matrix / "tracknames.csv")
     names = pd.concat([names, pd.DataFrame({"TRACK": [2], "STRATA": ["all2"]})], ignore_index=True)
@@ -144,6 +144,21 @@ def test_candidates_use_a_treatment_bearing_split_fragment(tmp_path: Path) -> No
     blocks.to_csv(matrix / "blocks.csv", index=False)
     fragments = pd.read_csv(with_track).iloc[::-1].reset_index(drop=True)
     fragments.to_csv(with_track, index=False)
+
+    dataset = ingest_legacy_matrix(matrix, with_track, tmp_path / "compiled")
+    options = Optimizer.from_dataset(dataset, OptimizeConfig(years=10)).candidates()
+    assert options[1] == []
+
+
+def test_candidates_allow_a_split_block_when_every_fragment_is_operable(tmp_path: Path) -> None:
+    """When both portions offer the treatment the split block has candidates."""
+    matrix, with_track, _without_track = _write_split_matrix(tmp_path)
+    names = pd.read_csv(matrix / "tracknames.csv")
+    names = pd.concat([names, pd.DataFrame({"TRACK": [2], "STRATA": ["all2"]})], ignore_index=True)
+    names.to_csv(matrix / "tracknames.csv", index=False)
+    treatments = pd.read_csv(matrix / "treatments.csv")
+    treatments = pd.concat([treatments, treatments.assign(TRACK=2)], ignore_index=True)
+    treatments.to_csv(matrix / "treatments.csv", index=False)
 
     dataset = ingest_legacy_matrix(matrix, with_track, tmp_path / "compiled")
     options = Optimizer.from_dataset(dataset, OptimizeConfig(years=10)).candidates()

@@ -22,7 +22,7 @@ from typing import Final
 import pandas as pd
 
 from ..opt.objective import Target, accumulates, objective, objective_terms
-from ..sim.treatment_windows import STRICT
+from ..sim.treatment_windows import BLOCK
 from .bridge import SpeciesVolumeBridge, VolumeBridgeConfig
 from .burned_area import (
     CUMULATIVE_ANNUAL_ACCOUNT,
@@ -378,7 +378,7 @@ def evaluate_process_schedule(
     harvest_fraction: float = 1.0,
     track_transitions: Mapping[tuple[int, str], int] | None = None,
     treatments: CompiledTreatments | None = None,
-    eligibility: str = STRICT,
+    eligibility: str = BLOCK,
     scenario_id: str = "process-schedule",
     seed: int = 0,
 ) -> ProcessScheduleEvaluation:

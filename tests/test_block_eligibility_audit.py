@@ -1,0 +1,164 @@
+"""Unit tests for the whole-block eligibility audit script."""
+
+from __future__ import annotations
+
+import csv
+import sys
+from pathlib import Path
+
+import pandas as pd
+import pytest
+from ws4.build.compiler import build_canonical_dataset
+from ws4.sim.engine import Simulator
+
+import block_eligibility_audit as audit
+
+_FIXTURE = Path(__file__).resolve().parents[1] / "examples" / "synthetic"
+
+
+def _dataset(tmp_path: Path) -> Path:
+    """Compile the synthetic fixture with three blocks of mixed status."""
+    dataset = build_canonical_dataset(
+        _FIXTURE / "recipe.xml", _FIXTURE / "fragments.csv", tmp_path / "compiled"
+    )
+    pd.DataFrame(
+        [
+            {
+                "track_id": 1,
+                "treatment": "CC",
+                "begin": 40,
+                "end": 50,
+                "new_track": 2,
+                "offset": 0,
+                "relative": 0,
+                "retain": 0,
+            }
+        ]
+    ).to_parquet(dataset / "treatments.parquet", index=False)
+    pd.DataFrame(
+        [
+            {
+                "track_id": 1,
+                "treatment": "CC",
+                "label": "product.HarvestedVolume.managed.Total.CC",
+                "curve_id": 2,
+            },
+            {
+                "track_id": 2,
+                "treatment": "CC",
+                "label": "product.HarvestedVolume.managed.Total.CC",
+                "curve_id": 2,
+            },
+        ]
+    ).to_parquet(dataset / "products.parquet", index=False)
+    pd.DataFrame(
+        [
+            {"fragment_id": 1, "block_id": 1, "area_ha": 3.0, "age": 40, "track_id": 1},
+            {"fragment_id": 2, "block_id": 1, "area_ha": 2.0, "age": 60, "track_id": 1},
+            {"fragment_id": 3, "block_id": 2, "area_ha": 3.0, "age": 40, "track_id": 1},
+            {"fragment_id": 4, "block_id": 2, "area_ha": 1.0, "age": 40, "track_id": 2},
+            {"fragment_id": 5, "block_id": 3, "area_ha": 4.0, "age": 40, "track_id": 1},
+        ]
+    ).to_parquet(dataset / "fragments.parquet", index=False)
+    return dataset
+
+
+def test_block_status_classifies_operable_mixed_and_missing(tmp_path: Path) -> None:
+    """A block is operable only when every fragment is; the veto names the reason."""
+    simulator = Simulator.from_dataset(_dataset(tmp_path))
+    fragments = audit.block_fragments(simulator)
+    assert len(fragments) == 3
+    rows = audit.block_status(simulator, fragments, "CC")
+    by_block = {row["block_id"]: row for row in rows}
+    assert by_block[1]["operable"] is False
+    assert by_block[1]["veto"] == "outside"
+    assert by_block[1]["inoperable_fragment_area_ha"] == 2.0
+    assert by_block[2]["operable"] is False
+    assert by_block[2]["veto"] == "absent"
+    assert by_block[3]["operable"] is True
+    assert by_block[3]["operable_fragment_area_ha"] == 4.0
+
+
+def test_summarise_counts_blocks_and_areas_by_class(tmp_path: Path) -> None:
+    """The summary separates operable, vetoed by reason, and mixed-status blocks."""
+    simulator = Simulator.from_dataset(_dataset(tmp_path))
+    rows = audit.block_status(simulator, audit.block_fragments(simulator), "CC")
+    summary = audit.summarise(rows)
+    assert summary["blocks"] == 3
+    assert summary["blocks_operable"] == 1
+    assert summary["blocks_vetoed"] == 2
+    assert summary["blocks_vetoed_age"] == 1
+    assert summary["blocks_vetoed_missing"] == 1
+    assert summary["blocks_mixed_status"] == 2
+    assert summary["area_total_ha"] == 13.0
+    assert summary["area_operable_ha"] == 4.0
+
+
+def test_veto_examples_list_fragments_and_windows(tmp_path: Path) -> None:
+    """Each refused block is listed fragment by fragment with its window and status."""
+    simulator = Simulator.from_dataset(_dataset(tmp_path))
+    fragments = audit.block_fragments(simulator)
+    rows = audit.block_status(simulator, fragments, "CC")
+    examples = audit.veto_examples(simulator, fragments, "CC", rows, 2)
+    assert {row["block_id"] for row in examples} == {1, 2}
+    first = [row for row in examples if row["block_id"] == 1]
+    assert {row["fragment_id"] for row in first} == {1, 2}
+    eligible = next(row for row in first if row["fragment_id"] == 1)
+    assert eligible["status"] == "single"
+    assert eligible["window_begin"] == "40"
+    missing = next(row for row in examples if row["fragment_id"] == 4)
+    assert missing["window_begin"] == ""
+    assert missing["status"] == "absent"
+
+
+def test_replay_schedule_refuses_the_inoperable_block(tmp_path: Path) -> None:
+    """A schedule naming a refused block produces no product and reports the refused area."""
+    dataset = _dataset(tmp_path)
+    schedule = tmp_path / "schedule.csv"
+    pd.DataFrame([(1, "CC", 0)], columns=["block_id", "treatment", "offset"]).to_csv(
+        schedule, index=False
+    )
+    result = audit.replay_schedule(Simulator.from_dataset(dataset), schedule, 10, tmp_path / "run")
+    assert result["refused_area_ha"] == 5.0
+    assert result["treated_area_ha"] == 0.0
+    assert result["harvested_volume_m3"] == 0.0
+    assert result["decade1_m3"] == 0.0
+
+
+def test_main_writes_the_tables(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The command line writes the summary, the block table, the examples and the replay."""
+    dataset = _dataset(tmp_path)
+    manifest = tmp_path / "portfolio.csv"
+    schedule = tmp_path / "sched.csv"
+    pd.DataFrame([(3, "CC", 0)], columns=["block_id", "treatment", "offset"]).to_csv(
+        schedule, index=False
+    )
+    manifest.write_text(
+        "candidate,spatial,band_m3,schedule\nX,open,480.0,sched.csv\n", encoding="utf-8"
+    )
+    out = tmp_path / "audit"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "block_eligibility_audit.py",
+            "--dataset",
+            str(dataset),
+            "--out",
+            str(out),
+            "--portfolio",
+            str(manifest),
+            "--years",
+            "10",
+        ],
+    )
+    audit.main()
+    summary = list(csv.DictReader((out / "block_eligibility_summary.csv").open(encoding="utf-8")))
+    assert int(summary[0]["blocks_operable"]) == 1
+    assert (out / "block_eligibility_by_block_CC.csv").is_file()
+    assert (out / "block_veto_examples.csv").is_file()
+    replay = list(csv.DictReader((out / "old_schedules_replay.csv").open(encoding="utf-8")))
+    assert replay[0]["candidate"] == "X"
+    assert float(replay[0]["treated_area_ha"]) == 4.0
+    assert float(replay[0]["decade1_m3"]) == pytest.approx(480.0)
+    assert replay[0]["decades_within_band"] == "True"

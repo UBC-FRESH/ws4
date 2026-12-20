@@ -301,7 +301,7 @@ class CompiledTreatments:
         return self.windows.resolve(track, treatment, age)
 
     def definition_for(
-        self, track: int, treatment: str, age: float, eligibility: str = STRICT
+        self, track: int, treatment: str, age: float, eligibility: str = BLOCK
     ) -> tuple[TreatmentDefinition | None, Resolution | None]:
         """Return the definition a policy applies to a cohort, and its resolution.
 
@@ -375,7 +375,7 @@ class CompiledTreatments:
         fragments: Iterable[int],
         treatment: str,
         fraction: float = 1.0,
-        eligibility: str = STRICT,
+        eligibility: str = BLOCK,
         block_of_fragment: Mapping[int, int] | None = None,
     ) -> tuple[dict[str, float], dict[str, float]]:
         """Return the product values a treatment makes and the areas it acts on.
@@ -469,6 +469,7 @@ class CompiledTreatments:
                     continue
                 track = _as_int(row.track_id, "track_id")
                 if self.definitions.get((track, treatment)) is None:
+                    refused_blocks.add(block)
                     continue
                 status = windows.resolve(track, treatment, _as_float(row.age, "age")).status
                 if status in (OUTSIDE, CONFLICT):
@@ -492,6 +493,8 @@ class CompiledTreatments:
                 else Resolution(ABSENT if legacy is None else SINGLE, None, ())
             )
             areas[f"status_{resolution.status}_area_ha"] += cohort_area
+            if block is not None and block in refused_blocks:
+                areas["block_refused_area_ha"] += cohort_area
             if legacy is None:
                 areas["skipped_area_ha"] += cohort_area
                 areas["unmanaged_area_ha"] += cohort_area
@@ -506,7 +509,6 @@ class CompiledTreatments:
             if age < legacy.begin or age > legacy.end:
                 areas["outside_window_area_ha"] += weight
             if block is not None and block in refused_blocks:
-                areas["block_refused_area_ha"] += cohort_area
                 continue
             if eligibility in (STRICT, BLOCK):
                 if not resolution.eligible or resolution.window is None:
@@ -579,6 +581,7 @@ class CompiledTreatments:
                 continue
             track = _as_int(row.track_id, "track_id")
             if self.definitions.get((track, treatment)) is None:
+                refused.add(block)
                 continue
             status = windows.resolve(track, treatment, _as_float(row.age, "age")).status
             if status in (OUTSIDE, CONFLICT):
@@ -591,7 +594,7 @@ class CompiledTreatments:
         fragments: Iterable[int],
         treatment: str,
         fraction: float = 1.0,
-        eligibility: str = STRICT,
+        eligibility: str = BLOCK,
     ) -> dict[str, float]:
         """Return the product values a treatment makes on the realized state.
 

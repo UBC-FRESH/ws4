@@ -31,15 +31,24 @@ Compiled treatments
 ``ScheduleSource(treatments=...)`` carries the dataset's ``treatments`` and ``products`` tables
 into the process path. With them:
 
-- a harvest applies only to the cohorts whose track offers the treatment, as the simulator does
-  with a fragment whose track does not offer it;
-- the new cohort takes the compiled target track and the compiled age, absolute or relative;
+- a harvest applies to a block only when every positive-area cohort of its fragments is operable
+  for the treatment, which is the whole-block intersection the simulator and the optimizer use;
+- a cohort whose track does not offer the treatment vetoes the block, as does one whose own age
+  is outside every compiled window of its track or whose eligible rows disagree;
+- a refused block keeps its state, makes no product and records no treated area; the event
+  reports the refused area and the reason;
+- when every cohort qualifies, each takes the compiled target track and age of its own window,
+  absolute or relative;
 - the event carries one attribute per product label, holding what the treatment produces on the
   realized pre-treatment state: the cohort's area times the product curve at the cohort's age.
 
-The lookup follows the simulator: a treatment is keyed by ``(track_id, treatment)`` and the last
-row for a key wins, so a treatment with several age windows resolves the way ``ws4 simulate``
-resolves it. The optimizer honours the age windows separately.
+A fragment's current state is represented by its cohorts: it is operable only when every cohort
+with positive area is operable, and a cohort with zero area is not a constituent. The rule is
+conservative after disturbance, where a fire can reset part of a fragment's area to a young age.
+
+The nonstandard ``strict`` policy treats the operable cohorts of a block and skips the rest, and
+``legacy`` applies the last compiled row of a key at any age. Neither is used for scientific
+results.
 
 Integration
 -----------
@@ -53,8 +62,8 @@ Limits
 - No retention trees; the compiled ``retain`` column is not read.
 - Harvested volume is reported per compiled product label, as the simulator reports it.
   The process path does not sum the labels into one account.
-- The age windows of a treatment are not honoured; the last row for a key wins, as in
-  ``ws4 simulate``.
+- Treatment age windows are honoured under the whole-block intersection; the nonstandard
+  ``strict`` and ``legacy`` policies exist only for historical audit.
 - Block-level schedule with an explicit fragment mapping.
 - No optimizer coupling yet.
 - The volume bridge remains provisional.

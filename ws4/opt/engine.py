@@ -619,12 +619,13 @@ class Optimizer:
     def candidates(self) -> Candidates:
         """Return the possible treatment chains for each block.
 
-        A block may be treated more than once. A chain is built by walking the track
-        transitions: a treatment applies over an age window, so its schedule years are the
-        years the block reaches that window; after a treatment the block moves to the
-        successor track at the treatment's reset age, and the next rotation is read from
-        there. The window start, midpoint, and end are taken per rotation, up to a rotation
-        cap, and each block's chain list is capped.
+        A block's operability is the intersection of its fragments' operability: a treatment
+        is a candidate for the block only when every constituent fragment's own track offers
+        it, its own age at the scheduled year falls inside a compiled window of that track,
+        and the eligible rows agree. A fragment whose track does not offer the treatment
+        vetoes the block as surely as one outside its window. When every fragment qualifies
+        they follow their own transitions, so after a treatment each fragment moves to the
+        track and age its own window names, and the next rotation is read from those states.
 
         Returns
         -------
@@ -645,23 +646,19 @@ class Optimizer:
                 )
             )
         fragments = simulator.fragments
-        # A block can be split across several tracks (for example, where a package boundary
-        # cuts it). Some of those tracks carry no treatments at all, so taking the first
-        # fragment's track can leave the whole block with an empty candidate list even
-        # though another fragment can be treated. Pick the largest treatment-bearing
-        # fragment for the block instead.
-        eligible = fragments[fragments["track_id"].isin(by_track)]
-        selected = eligible.loc[eligible.groupby("block_id")["area_ha"].idxmax()]
-        track_of = selected.set_index("block_id")["track_id"].to_dict()
-        age_of = selected.set_index("block_id")["age"].to_dict()
+        block_ids = fragments["block_id"].to_numpy()
+        track_ids = fragments["track_id"].to_numpy()
+        ages = fragments["age"].to_numpy()
+        states: dict[int, list[tuple[int, int]]] = {}
+        for block, track, age in zip(block_ids, track_ids, ages, strict=True):
+            states.setdefault(int(block), []).append((int(track), int(age)))
         defined = self._defined_product_ages(simulator)
         options: Candidates = {}
         rotations = min(_MAX_ROTATIONS, max(1, self.cfg.years))
-        for raw_block, raw_track in track_of.items():
-            block_id = int(float(str(raw_block)))
-            track_id = int(float(str(raw_track)))
-            age = int(float(str(age_of[raw_block])))
-            options[block_id] = self._chains(by_track, track_id, age, rotations, defined)
+        for block_id in sorted(states):
+            options[block_id] = self._block_chains(
+                simulator, states[block_id], by_track, rotations, defined
+            )
         return options
 
     def _defined_product_ages(self, simulator: Simulator) -> dict[tuple[int, str], np.ndarray]:
@@ -713,24 +710,160 @@ class Optimizer:
         index = min(max(int(age), 0), int(mask.shape[0]) - 1)
         return bool(mask[index])
 
-    def _chains(
-        self,
+    @staticmethod
+    def _labels_for(
+        state: Sequence[tuple[int, int]],
         by_track: dict[int, list[tuple[str, int, int, int, int]]],
-        track: int,
-        age: int,
-        rotations: int,
-        defined: dict[tuple[int, str], np.ndarray] | None = None,
-    ) -> list[Chain]:
-        """Return a block's feasible treatment chains, bounded.
+    ) -> list[str]:
+        """Return the treatment labels any fragment of the block could offer.
 
         Parameters
         ----------
+        state : sequence of tuple of (int, int)
+            Each fragment's track and age at the reference year.
         by_track : dict
             The treatments per track, as ``(treatment, begin, end, new_track, offset)``.
-        track : int
-            The block's initial track.
-        age : int
-            The block's initial age.
+
+        Returns
+        -------
+        list of str
+            The sorted labels, which the eligibility test then narrows to the intersection.
+        """
+        labels: set[str] = set()
+        for track, _age in state:
+            for row in by_track.get(track, []):
+                labels.add(row[0])
+        return sorted(labels)
+
+    @staticmethod
+    def _block_transition(
+        simulator: Simulator,
+        state: Sequence[tuple[int, int]],
+        ref_year: int,
+        year: int,
+        label: str,
+    ) -> list[tuple[int, int]] | None:
+        """Return each fragment's state after a treatment, or None if any fragment refuses.
+
+        Parameters
+        ----------
+        simulator : Simulator
+            The simulator whose resolver decides eligibility and transitions.
+        state : sequence of tuple of (int, int)
+            Each fragment's track and age at ``ref_year``.
+        ref_year : int
+            The year the state is stated at.
+        year : int
+            The year the treatment would be applied.
+        label : str
+            The treatment name.
+
+        Returns
+        -------
+        list of tuple of (int, int) or None
+            Each fragment's new track and age, or None when any fragment is inoperable.
+        """
+        new_state: list[tuple[int, int]] = []
+        for track, age in state:
+            current_age = int(age) + (int(year) - int(ref_year))
+            transition = simulator._transition_for(int(track), str(label), current_age)
+            if transition is None:
+                return None
+            new_track, new_offset, relative = transition
+            new_age = current_age + int(new_offset) if relative else int(new_offset)
+            new_state.append((int(new_track), int(new_age)))
+        return new_state
+
+    def _eligible_years(
+        self,
+        simulator: Simulator,
+        state: Sequence[tuple[int, int]],
+        ref_year: int,
+        label: str,
+        by_track: dict[int, list[tuple[str, int, int, int, int]]],
+        defined: dict[tuple[int, str], np.ndarray] | None,
+        last_year: int,
+    ) -> list[int]:
+        """Return the years at which every fragment of the block is operable for a treatment.
+
+        Parameters
+        ----------
+        simulator : Simulator
+            The simulator whose resolver decides eligibility.
+        state : sequence of tuple of (int, int)
+            Each fragment's track and age at ``ref_year``.
+        ref_year : int
+            The year the state is stated at.
+        label : str
+            The treatment name.
+        by_track : dict
+            The treatments per track, as ``(treatment, begin, end, new_track, offset)``.
+        defined : dict or None
+            Per ``(track, treatment)`` finiteness masks over ages.
+        last_year : int
+            The last year a treatment may be applied.
+
+        Returns
+        -------
+        list of int
+            The sorted years, the intersection of every fragment's eligible years.
+        """
+        common: set[int] | None = None
+        for track, age in state:
+            windows = [row for row in by_track.get(track, []) if row[0] == label]
+            if not windows:
+                return []
+            years: set[int] = set()
+            for _label, begin, end, _new_track, _offset in windows:
+                start = max(int(ref_year), int(ref_year) + int(begin) - int(age))
+                stop = (
+                    int(last_year)
+                    if int(end) <= 0
+                    else min(int(last_year), int(ref_year) + int(end) - int(age))
+                )
+                if start <= stop:
+                    years.update(range(start, stop + 1))
+            if not years:
+                return []
+            common = years if common is None else (common & years)
+            if not common:
+                return []
+        result: list[int] = []
+        for year in sorted(common or ()):
+            if self._block_transition(simulator, state, ref_year, year, label) is None:
+                continue
+            if defined:
+                ok = True
+                for track, age in state:
+                    mask = defined.get((int(track), label))
+                    if mask is not None and not self._age_is_defined(
+                        mask, int(age) + (int(year) - int(ref_year))
+                    ):
+                        ok = False
+                        break
+                if not ok:
+                    continue
+            result.append(int(year))
+        return result
+
+    def _block_chains(
+        self,
+        simulator: Simulator,
+        state: Sequence[tuple[int, int]],
+        by_track: dict[int, list[tuple[str, int, int, int, int]]],
+        rotations: int,
+        defined: dict[tuple[int, str], np.ndarray] | None = None,
+    ) -> list[Chain]:
+        """Return a block's feasible treatment chains under whole-block operability.
+
+        Parameters
+        ----------
+        simulator : Simulator
+            The simulator whose resolver decides eligibility and transitions.
+        state : sequence of tuple of (int, int)
+            Each constituent fragment's track and age at year zero.
+        by_track : dict
+            The treatments per track, as ``(treatment, begin, end, new_track, offset)``.
         rotations : int
             The maximum number of treatments in a chain.
         defined : dict or None, optional
@@ -744,57 +877,46 @@ class Optimizer:
         """
         last_year = self.cfg.years - 1
         single: list[Chain] = []
-        for label, begin, end, _, _ in by_track.get(track, []):
-            start = max(0, begin - age)
-            stop = last_year if end <= 0 else min(last_year, end - age)
-            if start > stop:
-                continue
-            mask = defined.get((track, label)) if defined else None
-            single.extend(
-                [((label, year),) for year in range(start, stop + 1)]
-                if mask is None
-                else [
-                    ((label, year),)
-                    for year in range(start, stop + 1)
-                    if self._age_is_defined(mask, age + year)
-                ]
-            )
+        for label in self._labels_for(state, by_track):
+            years = self._eligible_years(simulator, state, 0, label, by_track, defined, last_year)
+            single.extend(((label, year),) for year in years)
         single.sort(key=lambda chain: chain[0][1])
         if rotations <= 1 or not single:
             return single[:_MAX_CHAINS]
-        # Later rotations: seed from a sample of first-rotation years and step by the period,
-        # so every operable age is a first-rotation candidate while the list stays bounded.
         stride = max(1, len(single) // _ROTATION_SEEDS)
-        frontier: list[tuple[Chain, int, int, int]] = []
+        frontier: list[tuple[Chain, list[tuple[int, int]], int]] = []
         for chain in single[::stride][:_ROTATION_SEEDS]:
             label, year = chain[0]
-            transition = next((row for row in by_track.get(track, []) if row[0] == label), None)
-            if transition is not None:
-                frontier.append((chain, transition[3], transition[4], year))
+            new_state = self._block_transition(simulator, state, 0, year, label)
+            if new_state is not None:
+                frontier.append((chain, new_state, year))
         multi: list[Chain] = []
         for _ in range(rotations - 1):
-            next_frontier: list[tuple[Chain, int, int, int]] = []
-            for chain, current_track, current_age, current_year in frontier:
-                for label, begin, end, new_track, new_age in by_track.get(current_track, []):
-                    start = current_year + max(0, begin - current_age)
-                    stop = last_year if end <= 0 else current_year + (end - current_age)
-                    stop = min(stop, last_year)
-                    if start > stop:
+            next_frontier: list[tuple[Chain, list[tuple[int, int]], int]] = []
+            for chain, current_state, current_year in frontier:
+                for label in self._labels_for(current_state, by_track):
+                    years = self._eligible_years(
+                        simulator,
+                        current_state,
+                        current_year,
+                        label,
+                        by_track,
+                        defined,
+                        last_year,
+                    )
+                    if not years:
                         continue
-                    years = list(range(start, stop + 1, _CHAIN_STEP))
-                    if years[-1] != stop:
-                        years.append(stop)
-                    mask = defined.get((current_track, label)) if defined else None
-                    if mask is not None:
-                        years = [
-                            year
-                            for year in years
-                            if self._age_is_defined(mask, current_age + (year - current_year))
-                        ]
-                    for year in years:
+                    sampled = years[::_CHAIN_STEP]
+                    if sampled[-1] != years[-1]:
+                        sampled.append(years[-1])
+                    for year in sampled:
                         new_chain = (*chain, (label, year))
                         multi.append(new_chain)
-                        next_frontier.append((new_chain, new_track, new_age, year))
+                        next_state = self._block_transition(
+                            simulator, current_state, current_year, year, label
+                        )
+                        if next_state is not None:
+                            next_frontier.append((new_chain, next_state, year))
             frontier = next_frontier[:_FRONTIER_CAP]
             if not frontier:
                 break

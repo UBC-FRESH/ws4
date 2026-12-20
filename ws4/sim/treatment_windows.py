@@ -19,11 +19,11 @@ Two policies are named:
     so an existing schedule replay can be reproduced; it is not the strict result.
 
 ``block``
-    Whole-block eligibility. A block is treated only when every fragment whose track offers the
-    treatment is inside a compiled window and the eligible rows agree; if one managed fragment is
-    ineligible, the whole block is refused for that treatment. Fragments whose track does not
-    offer the treatment are not part of the test, so the separation between inventory fragments
-    and management blocks is kept.
+    Whole-block eligibility, the default. A block is operable for a treatment only when every
+    constituent fragment is: each fragment's own track must offer the treatment, its own
+    pre-event age must fall inside a compiled window of that track, and the eligible rows must
+    agree. A fragment whose track does not offer the treatment vetoes the block as surely as one
+    outside its window. A refused block keeps its state and produces nothing.
 """
 
 from __future__ import annotations
