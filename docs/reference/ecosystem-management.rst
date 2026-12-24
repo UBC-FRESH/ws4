@@ -31,24 +31,28 @@ Compiled treatments
 ``ScheduleSource(treatments=...)`` carries the dataset's ``treatments`` and ``products`` tables
 into the process path. With them:
 
-- a harvest applies to a block only when every positive-area cohort of its fragments is operable
-  for the treatment, which is the whole-block intersection the simulator and the optimizer use;
-- a cohort whose track does not offer the treatment vetoes the block, as does one whose own age
-  is outside every compiled window of its track or whose eligible rows disagree;
+- a cohort is **managed** when its track offers at least one compiled treatment; a cohort on a
+  track with no treatments is the block's unmanaged part and stays unchanged;
+- a harvest applies to a block only when every positive-area managed cohort of its fragments is
+  operable for the treatment, which is the whole-block intersection the simulator and optimizer
+  use; unmanaged cohorts are outside the test and do not veto;
+- a managed cohort whose track does not offer the treatment vetoes the block, as does one whose
+  own age is outside every compiled window of its track or whose eligible rows disagree;
 - a refused block keeps its state, makes no product and records no treated area; the event
-  reports the refused area and the reason;
-- when every cohort qualifies, each takes the compiled target track and age of its own window,
-  absolute or relative;
+  reports the refused managed area and the reason;
+- when every managed cohort qualifies, each takes the compiled target track and age of its own
+  window, absolute or relative;
 - the event carries one attribute per product label, holding what the treatment produces on the
   realized pre-treatment state: the cohort's area times the product curve at the cohort's age.
 
-A fragment's current state is represented by its cohorts: it is operable only when every cohort
-with positive area is operable, and a cohort with zero area is not a constituent. The rule is
-conservative after disturbance, where a fire can reset part of a fragment's area to a young age.
+A fragment's current state is represented by its cohorts: its managed part is operable only when
+every managed cohort with positive area is operable, and a cohort with zero area is not a
+constituent. The rule is conservative after disturbance, where a fire can reset part of a
+fragment's area to a young age.
 
-The nonstandard ``strict`` policy treats the operable cohorts of a block and skips the rest, and
-``legacy`` applies the last compiled row of a key at any age. Neither is used for scientific
-results.
+The nonstandard ``strict`` policy treats the operable managed cohorts of a block and skips the
+rest, and ``legacy`` applies the last compiled row of a key at any age. Neither is used for
+scientific results.
 
 Integration
 -----------

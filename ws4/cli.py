@@ -277,9 +277,10 @@ def simulate(
         "block",
         "--treatment-eligibility",
         help=(
-            "block (default): whole-block intersection, every constituent fragment must be "
-            "operable for the treatment; strict: treat eligible fragments and skip the rest "
-            "(nonstandard); legacy: apply the last compiled row at any age (nonstandard)."
+            "block (default): whole-block intersection over the managed part, every managed "
+            "constituent fragment must be operable; unmanaged fragments stay unchanged; strict: "
+            "treat eligible managed fragments and skip the rest (nonstandard); legacy: apply "
+            "the last compiled row at any age (nonstandard)."
         ),
     ),
     treatment_report: Path = typer.Option(
@@ -3099,9 +3100,10 @@ def ecosystem_run_dataset(
         "block",
         "--treatment-eligibility",
         help=(
-            "block (default): whole-block intersection, every constituent cohort must be "
-            "operable for the treatment; strict: treat eligible cohorts and skip the rest "
-            "(nonstandard); legacy: apply the last compiled row at any age (nonstandard)."
+            "block (default): whole-block intersection over the managed part, every managed "
+            "constituent cohort must be operable; unmanaged cohorts stay unchanged; strict: "
+            "treat eligible managed cohorts and skip the rest (nonstandard); legacy: apply "
+            "the last compiled row at any age (nonstandard)."
         ),
     ),
     json_output: bool = typer.Option(False, "--json", help="Emit a stable JSON summary."),

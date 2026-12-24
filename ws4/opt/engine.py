@@ -619,13 +619,15 @@ class Optimizer:
     def candidates(self) -> Candidates:
         """Return the possible treatment chains for each block.
 
-        A block's operability is the intersection of its fragments' operability: a treatment
-        is a candidate for the block only when every constituent fragment's own track offers
-        it, its own age at the scheduled year falls inside a compiled window of that track,
-        and the eligible rows agree. A fragment whose track does not offer the treatment
-        vetoes the block as surely as one outside its window. When every fragment qualifies
-        they follow their own transitions, so after a treatment each fragment moves to the
-        track and age its own window names, and the next rotation is read from those states.
+        A block's operability is tested on its managed part: the fragments whose track offers
+        at least one compiled treatment. A treatment is a candidate for the block only when
+        every managed fragment's own track offers it, its own age at the scheduled year falls
+        inside a compiled window of that track, and the eligible rows agree. A managed fragment
+        whose track does not offer the treatment vetoes the block as surely as one outside its
+        window; unmanaged fragments (tracks with no treatments) are not part of the test and
+        remain unchanged. When every managed fragment qualifies they follow their own
+        transitions, so after a treatment each moves to the track and age its own window names,
+        and the next rotation is read from those states.
 
         Returns
         -------
@@ -649,9 +651,13 @@ class Optimizer:
         block_ids = fragments["block_id"].to_numpy()
         track_ids = fragments["track_id"].to_numpy()
         ages = fragments["age"].to_numpy()
+        # A block's managed part is its fragments on tracks that offer any treatment; the
+        # unmanaged part remains on its track and is outside the operability intersection.
         states: dict[int, list[tuple[int, int]]] = {}
         for block, track, age in zip(block_ids, track_ids, ages, strict=True):
-            states.setdefault(int(block), []).append((int(track), int(age)))
+            states.setdefault(int(block), [])
+            if int(track) in simulator._managed_tracks:
+                states[int(block)].append((int(track), int(age)))
         defined = self._defined_product_ages(simulator)
         options: Candidates = {}
         rotations = min(_MAX_ROTATIONS, max(1, self.cfg.years))
@@ -727,7 +733,8 @@ class Optimizer:
         Returns
         -------
         list of str
-            The sorted labels, which the eligibility test then narrows to the intersection.
+            The sorted labels offered by any managed fragment; the eligibility test then
+            narrows them to the intersection.
         """
         labels: set[str] = set()
         for track, _age in state:
@@ -761,7 +768,8 @@ class Optimizer:
         Returns
         -------
         list of tuple of (int, int) or None
-            Each fragment's new track and age, or None when any fragment is inoperable.
+            Each managed fragment's new track and age, or None when any managed fragment is
+            inoperable.
         """
         new_state: list[tuple[int, int]] = []
         for track, age in state:
@@ -784,14 +792,14 @@ class Optimizer:
         defined: dict[tuple[int, str], np.ndarray] | None,
         last_year: int,
     ) -> list[int]:
-        """Return the years at which every fragment of the block is operable for a treatment.
+        """Return the years at which every managed fragment is operable for a treatment.
 
         Parameters
         ----------
         simulator : Simulator
             The simulator whose resolver decides eligibility.
         state : sequence of tuple of (int, int)
-            Each fragment's track and age at ``ref_year``.
+            Each managed fragment's track and age at ``ref_year``.
         ref_year : int
             The year the state is stated at.
         label : str
@@ -856,12 +864,14 @@ class Optimizer:
     ) -> list[Chain]:
         """Return a block's feasible treatment chains under whole-block operability.
 
+        Operability is over the managed part of the block.
+
         Parameters
         ----------
         simulator : Simulator
             The simulator whose resolver decides eligibility and transitions.
         state : sequence of tuple of (int, int)
-            Each constituent fragment's track and age at year zero.
+            Each managed constituent fragment's track and age at year zero.
         by_track : dict
             The treatments per track, as ``(treatment, begin, end, new_track, offset)``.
         rotations : int

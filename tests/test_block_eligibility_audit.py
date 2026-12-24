@@ -32,7 +32,17 @@ def _dataset(tmp_path: Path) -> Path:
                 "offset": 0,
                 "relative": 0,
                 "retain": 0,
-            }
+            },
+            {
+                "track_id": 2,
+                "treatment": "FT",
+                "begin": 40,
+                "end": 50,
+                "new_track": 2,
+                "offset": 0,
+                "relative": 0,
+                "retain": 0,
+            },
         ]
     ).to_parquet(dataset / "treatments.parquet", index=False)
     pd.DataFrame(
@@ -64,7 +74,7 @@ def _dataset(tmp_path: Path) -> Path:
 
 
 def test_block_status_classifies_operable_mixed_and_missing(tmp_path: Path) -> None:
-    """A block is operable only when every fragment is; the veto names the reason."""
+    """A block's managed part is operable only when every managed fragment is."""
     simulator = Simulator.from_dataset(_dataset(tmp_path))
     fragments = audit.block_fragments(simulator)
     assert len(fragments) == 3
@@ -75,23 +85,28 @@ def test_block_status_classifies_operable_mixed_and_missing(tmp_path: Path) -> N
     assert by_block[1]["inoperable_fragment_area_ha"] == 2.0
     assert by_block[2]["operable"] is False
     assert by_block[2]["veto"] == "absent"
+    assert by_block[2]["managed_area_ha"] == 4.0
     assert by_block[3]["operable"] is True
     assert by_block[3]["operable_fragment_area_ha"] == 4.0
 
 
 def test_summarise_counts_blocks_and_areas_by_class(tmp_path: Path) -> None:
-    """The summary separates operable, vetoed by reason, and mixed-status blocks."""
+    """The summary separates operable, vetoed managed area, and mixed-status blocks."""
     simulator = Simulator.from_dataset(_dataset(tmp_path))
     rows = audit.block_status(simulator, audit.block_fragments(simulator), "CC")
     summary = audit.summarise(rows)
     assert summary["blocks"] == 3
     assert summary["blocks_operable"] == 1
     assert summary["blocks_vetoed"] == 2
+    assert summary["blocks_unmanaged"] == 0
     assert summary["blocks_vetoed_age"] == 1
     assert summary["blocks_vetoed_missing"] == 1
     assert summary["blocks_mixed_status"] == 2
     assert summary["area_total_ha"] == 13.0
+    assert summary["area_managed_ha"] == 13.0
+    assert summary["area_unmanaged_ha"] == 0.0
     assert summary["area_operable_ha"] == 4.0
+    assert summary["area_vetoed_ha"] == 9.0
 
 
 def test_veto_examples_list_fragments_and_windows(tmp_path: Path) -> None:
@@ -106,9 +121,11 @@ def test_veto_examples_list_fragments_and_windows(tmp_path: Path) -> None:
     eligible = next(row for row in first if row["fragment_id"] == 1)
     assert eligible["status"] == "single"
     assert eligible["window_begin"] == "40"
+    assert eligible["managed"] is True
     missing = next(row for row in examples if row["fragment_id"] == 4)
     assert missing["window_begin"] == ""
     assert missing["status"] == "absent"
+    assert missing["managed"] is True
 
 
 def test_replay_schedule_refuses_the_inoperable_block(tmp_path: Path) -> None:

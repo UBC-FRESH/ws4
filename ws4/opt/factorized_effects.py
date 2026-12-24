@@ -273,27 +273,46 @@ def _describe_option(
 ) -> OptionDescriptor:
     """Describe one block/chain pair without materializing account values."""
     ordered = sorted((int(offset), str(treatment)) for treatment, offset in chain)
-    events: list[Event] = []
-    grouped_segments: list[tuple[Segment, ...]] = []
-    for track, offset, area in zip(tracks, offsets, areas, strict=True):
-        current_track = int(track)
-        current_age = int(offset)
-        current_start = 0
-        segments = [Segment(0, current_track, current_age, float(area))]
-        for event_offset, treatment in ordered:
-            if event_offset < current_start or event_offset >= years:
+    current_tracks = [int(track) for track in tracks]
+    current_ages = [int(offset) for offset in offsets]
+    current_starts = [0] * len(current_tracks)
+    fragment_segments: list[list[Segment]] = [
+        [Segment(0, current_tracks[index], current_ages[index], float(areas[index]))]
+        for index in range(len(current_tracks))
+    ]
+    fragment_events: list[list[Event]] = [[] for _ in current_tracks]
+    for event_offset, treatment in ordered:
+        if event_offset >= years:
+            continue
+        ages = [
+            current_ages[index] + event_offset - current_starts[index]
+            for index in range(len(current_tracks))
+        ]
+        if simulator._block_refused(current_tracks, ages, treatment):  # type: ignore[attr-defined]
+            continue
+        for index, current_track in enumerate(current_tracks):
+            if event_offset < current_starts[index]:
                 continue
-            age = current_age + event_offset - current_start
+            age = ages[index]
             transition = simulator._transition_for(current_track, treatment, age)  # type: ignore[attr-defined]
             if transition is None:
                 continue
-            events.append(Event(event_offset, current_track, treatment, age, float(area)))
-            current_track = int(transition[0])
-            current_age = age + int(transition[1]) if transition[2] else int(transition[1])
-            current_start = event_offset
-            segments.append(Segment(event_offset, current_track, current_age, float(area)))
-        grouped_segments.append(tuple(segments))
-    return OptionDescriptor(tuple(grouped_segments), tuple(events))
+            fragment_events[index].append(
+                Event(event_offset, current_track, treatment, age, float(areas[index]))
+            )
+            current_tracks[index] = int(transition[0])
+            current_ages[index] = age + int(transition[1]) if transition[2] else int(transition[1])
+            current_starts[index] = event_offset
+            fragment_segments[index].append(
+                Segment(
+                    event_offset,
+                    current_tracks[index],
+                    current_ages[index],
+                    float(areas[index]),
+                )
+            )
+    events = tuple(event for fragment in fragment_events for event in fragment)
+    return OptionDescriptor(tuple(tuple(group) for group in fragment_segments), events)
 
 
 class FactorizedEffectArrays:
@@ -1678,34 +1697,47 @@ def _append_option_arrays(
 ) -> None:
     """Append one option's segment and event coordinates to flat arrays."""
     ordered = sorted((int(offset), str(treatment)) for treatment, offset in chain)
-    for track, offset, area in zip(tracks, offsets, areas, strict=True):
-        fragment_offsets.append(len(segment_start))
-        current_track = int(track)
-        current_age = int(offset)
-        current_start = 0
-        segment_start.append(0)
-        segment_track.append(current_track)
-        segment_age.append(current_age)
-        segment_area.append(float(area))
-        for event_at, treatment in ordered:
-            if event_at < current_start or event_at >= years:
+    current_tracks = [int(track) for track in tracks]
+    current_ages = [int(offset) for offset in offsets]
+    current_starts = [0] * len(current_tracks)
+    fragment_events: list[list[tuple[int, int, str, int]]] = [[] for _ in current_tracks]
+    fragment_segments: list[list[tuple[int, int, int]]] = [
+        [(0, current_tracks[index], current_ages[index])] for index in range(len(current_tracks))
+    ]
+    for event_at, treatment in ordered:
+        if event_at >= years:
+            continue
+        ages = [
+            current_ages[index] + event_at - current_starts[index]
+            for index in range(len(current_tracks))
+        ]
+        if simulator._block_refused(current_tracks, ages, treatment):  # type: ignore[attr-defined]
+            continue
+        for index, current_track in enumerate(current_tracks):
+            if event_at < current_starts[index]:
                 continue
-            age = current_age + event_at - current_start
+            age = ages[index]
             transition = simulator._transition_for(current_track, treatment, age)  # type: ignore[attr-defined]
             if transition is None:
                 continue
+            fragment_events[index].append((event_at, current_track, treatment, age))
+            current_tracks[index] = int(transition[0])
+            current_ages[index] = age + int(transition[1]) if transition[2] else int(transition[1])
+            current_starts[index] = event_at
+            fragment_segments[index].append((event_at, current_tracks[index], current_ages[index]))
+    for index, area in enumerate(areas):
+        fragment_offsets.append(len(segment_start))
+        for start, track, age in fragment_segments[index]:
+            segment_start.append(start)
+            segment_track.append(track)
+            segment_age.append(age)
+            segment_area.append(float(area))
+        for event_at, track, treatment, age in fragment_events[index]:
             event_offset.append(event_at)
-            event_track.append(current_track)
+            event_track.append(track)
             event_age.append(age)
             event_label.append(labels.setdefault(treatment, len(labels)))
             event_area.append(float(area))
-            current_track = int(transition[0])
-            current_age = age + int(transition[1]) if transition[2] else int(transition[1])
-            current_start = event_at
-            segment_start.append(event_at)
-            segment_track.append(current_track)
-            segment_age.append(current_age)
-            segment_area.append(float(area))
 
 
 _array_optimizer: Any = None

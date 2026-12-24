@@ -10,20 +10,24 @@ actually has before the event, and reports why it did or did not apply.
 Two policies are named:
 
 ``strict``
-    A treatment applies only when the pre-event age falls inside a compiled window and the
-    eligible rows agree. A cohort outside every window keeps its state, produces nothing, and
-    is reported as skipped. Conflicting eligible rows are refused rather than guessed.
+    A treatment applies only when the managed fragment's pre-event age falls inside a compiled
+    window and the eligible rows agree. A managed cohort outside every window keeps its state,
+    produces nothing, and is reported as skipped; unmanaged fragments are skipped too.
+    Conflicting eligible rows are refused rather than guessed.
 
 ``legacy``
     The historical behaviour: the last row for the key wins and applies at any age. It exists
     so an existing schedule replay can be reproduced; it is not the strict result.
 
 ``block``
-    Whole-block eligibility, the default. A block is operable for a treatment only when every
-    constituent fragment is: each fragment's own track must offer the treatment, its own
-    pre-event age must fall inside a compiled window of that track, and the eligible rows must
-    agree. A fragment whose track does not offer the treatment vetoes the block as surely as one
-    outside its window. A refused block keeps its state and produces nothing.
+    Whole-block eligibility, the default. A block's managed part is the fragments whose track
+    offers at least one compiled treatment; fragments on a track with no treatments are the
+    unmanaged part, are outside the test and remain unchanged. The block is operable for a
+    treatment only when every managed fragment is: its own track must offer the treatment, its
+    own pre-event age must fall inside a compiled window of that track, and the eligible rows
+    must agree. A managed fragment whose track does not offer the treatment vetoes the block as
+    surely as one outside its window. A refused block keeps its state and produces nothing.
+    A block with no managed fragments has no operable treatment.
 """
 
 from __future__ import annotations

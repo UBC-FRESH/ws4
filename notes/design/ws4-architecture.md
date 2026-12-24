@@ -160,11 +160,12 @@ Order per year:
 1. **Growth** — advance each fragment along its track by offset age, reading feature and product curves.
 2. **Succession** — apply breakup and renewal rules; switch tracks and reset offset where the track
    requires it.
-3. **Treatments** — apply scheduled operations. A block's operability is the intersection of its
-   fragments' operability: every constituent fragment's own track must offer the treatment and
-   its own pre-event age must lie inside a compiled window, and a missing treatment on any
-   fragment vetoes the block as surely as an age outside its window. A refused block keeps its
-   state and makes no product; when every fragment qualifies each follows its own window's
+3. **Treatments** — apply scheduled operations. A block's managed part is its fragments whose
+   track offers treatments; unmanaged fragments (tracks with no treatments) are outside the test
+   and remain unchanged. Every managed fragment's own track must offer the treatment and its own
+   pre-event age must lie inside a compiled window; a missing treatment on any managed fragment
+   vetoes the block as surely as an age outside its window. A refused block keeps its state and
+   makes no product; when every managed fragment qualifies each follows its own window's
    transition.
 4. **Products and routes** — compute yields and route them to eligible destinations.
 5. **Spatial metrics** — compute patch metrics over blocks from aggregated state.

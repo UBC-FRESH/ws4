@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-r"""Audit whole-block treatment eligibility and replay schedules under the corrected rule.
+r"""Audit whole-block treatment eligibility on the managed part and replay schedules.
 
 For one compiled dataset this script reports, at the base year, which blocks are operable for a
-treatment under the whole-block intersection and why the others are refused, with fragment-level
-evidence for the refused blocks. When a portfolio manifest is given it also replays every
-schedule under the same rule and reports the refused area, the products, the decadal harvest
-against the band, and the realized opening and green-up violations.
+treatment under the whole-block rule and why the others are refused, with fragment-level
+evidence for the refused blocks. Treatment eligibility is tested on the block's managed part:
+fragments on a track that offers at least one compiled treatment. Fragments on a track with no
+treatments are the unmanaged part, are outside the intersection and are reported separately.
+When a portfolio manifest is given it replays every schedule under the same rule and reports the
+refused area, the products, the decadal harvest against the band, and the realized opening and
+green-up violations.
 
 Command-line usage::
 
@@ -125,7 +128,7 @@ def block_fragments(simulator: Simulator) -> dict[int, list[tuple[int, float, in
 def block_status(
     simulator: Simulator, fragments: dict[int, list[tuple[int, float, int, int]]], label: str
 ) -> list[dict[str, object]]:
-    """Classify every block for one treatment under the whole-block intersection.
+    """Classify every block for one treatment on its managed part.
 
     Parameters
     ----------
@@ -139,31 +142,39 @@ def block_status(
     Returns
     -------
     list of dict of str to object
-        One row per block: its area, fragment count, whether it is operable, and the veto
-        reasons, with the operable and inoperable fragment area.
+        One row per block: its total, managed and unmanaged area, whether its managed part is
+        operable, and the veto reasons from its managed fragments. A block with no managed
+        area has ``veto = 'unmanaged'`` and is not operable.
     """
     rows: list[dict[str, object]] = []
     for block in sorted(fragments):
         members = fragments[block]
         area = sum(member[1] for member in members)
+        managed_members = [member for member in members if member[3] in simulator._managed_tracks]
+        managed_area = sum(member[1] for member in managed_members)
+        unmanaged_area = area - managed_area
         operable_area = 0.0
         reasons: set[str] = set()
-        for _fragment, fragment_area, age, track in members:
+        for _fragment, fragment_area, age, track in managed_members:
             status = simulator._status_for(track, label, age)
             if status in ELIGIBLE_STATUSES:
                 operable_area += fragment_area
             else:
                 reasons.add(status)
+        veto = "unmanaged" if not managed_members else ";".join(sorted(reasons))
         rows.append(
             {
                 "block_id": block,
                 "fragments": len(members),
                 "area_ha": round(area, 6),
+                "managed_area_ha": round(managed_area, 6),
+                "unmanaged_area_ha": round(unmanaged_area, 6),
                 "treatment": label,
-                "operable": not reasons,
-                "veto": ";".join(sorted(reasons)),
+                "operable": bool(managed_members) and not reasons,
+                "veto": veto,
                 "operable_fragment_area_ha": round(operable_area, 6),
-                "inoperable_fragment_area_ha": round(area - operable_area, 6),
+                "inoperable_fragment_area_ha": round(managed_area - operable_area, 6),
+                "unmanaged_fragment_area_ha": round(unmanaged_area, 6),
             }
         )
     return rows
@@ -196,7 +207,9 @@ def veto_examples(
     list of dict of str to object
         One row per fragment of each listed refused block.
     """
-    refused = [row for row in status_rows if not row["operable"]][: max(0, limit)]
+    refused = [row for row in status_rows if not row["operable"] and row["veto"] != "unmanaged"][
+        : max(0, limit)
+    ]
     windows = simulator._treatment_windows
     rows: list[dict[str, object]] = []
     for status_row in refused:
@@ -211,6 +224,7 @@ def veto_examples(
                     "area_ha": round(area, 6),
                     "age": age,
                     "track_id": track,
+                    "managed": track in simulator._managed_tracks,
                     "treatment": label,
                     "window_begin": ";".join(str(window.begin) for window in bounds),
                     "window_end": ";".join(str(window.end) for window in bounds),
@@ -235,23 +249,31 @@ def summarise(rows: list[dict[str, object]]) -> dict[str, object]:
         Counts and areas by class.
     """
     total_area = sum(_num(row["area_ha"]) for row in rows)
+    managed_area = sum(_num(row["managed_area_ha"]) for row in rows)
+    unmanaged_area = sum(_num(row["unmanaged_area_ha"]) for row in rows)
     operable = [row for row in rows if row["operable"]]
-    vetoed = [row for row in rows if not row["operable"]]
+    unmanaged = [row for row in rows if str(row["veto"]) == "unmanaged"]
+    vetoed = [row for row in rows if not row["operable"] and str(row["veto"]) != "unmanaged"]
     mixed = [
-        row for row in rows if 0.0 < _num(row["operable_fragment_area_ha"]) < _num(row["area_ha"])
+        row
+        for row in rows
+        if 0.0 < _num(row["operable_fragment_area_ha"]) < _num(row["managed_area_ha"])
     ]
     return {
         "treatment": rows[0]["treatment"] if rows else "",
         "blocks": len(rows),
         "blocks_operable": len(operable),
         "blocks_vetoed": len(vetoed),
+        "blocks_unmanaged": len(unmanaged),
         "blocks_vetoed_missing": sum(1 for row in vetoed if "absent" in str(row["veto"])),
         "blocks_vetoed_age": sum(1 for row in vetoed if "outside" in str(row["veto"])),
         "blocks_vetoed_conflict": sum(1 for row in vetoed if "conflict" in str(row["veto"])),
         "blocks_mixed_status": len(mixed),
         "area_total_ha": round(total_area, 3),
-        "area_operable_ha": round(sum(_num(row["area_ha"]) for row in operable), 3),
-        "area_vetoed_ha": round(sum(_num(row["area_ha"]) for row in vetoed), 3),
+        "area_managed_ha": round(managed_area, 3),
+        "area_unmanaged_ha": round(unmanaged_area, 3),
+        "area_operable_ha": round(sum(_num(row["managed_area_ha"]) for row in operable), 3),
+        "area_vetoed_ha": round(sum(_num(row["managed_area_ha"]) for row in vetoed), 3),
     }
 
 

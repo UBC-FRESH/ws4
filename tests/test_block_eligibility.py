@@ -1,10 +1,12 @@
-"""Whole-block treatment operability: the intersection of the constituents' operability.
+"""Whole-block treatment operability over a block's managed part.
 
-A block is operable for a treatment only when every constituent fragment is: its own track
-offers the treatment and its own pre-event age lies inside a compiled window of that track. A
-missing treatment on one fragment vetoes the block as surely as an age outside its window. The
-tests cover the simulator, the optimizer's candidate generation, the chain prediction against a
-full replay, the spatial counters, the native kernel, and the process path.
+A block is operable for a treatment only when every managed constituent fragment is: its own
+track offers the treatment and its own pre-event age lies inside a compiled window of that
+track. A missing treatment on one managed fragment vetoes the block as surely as an age
+outside its window. Fragments on a track with no compiled treatments are the block's unmanaged
+part; they are outside the test and remain unchanged. The tests cover the simulator, the
+optimizer's candidate generation, the chain prediction against a full replay, the spatial
+counters, the native kernel, and the process path.
 """
 
 from __future__ import annotations
@@ -19,6 +21,8 @@ from ws4.ecosystem.process import ProcessContext
 from ws4.ecosystem.state import CohortState, StateSchema
 from ws4.ecosystem.treatments import CompiledTreatments
 from ws4.opt.engine import OptimizeConfig, Optimizer
+from ws4.opt.factorized_effects import _describe_option
+from ws4.opt.model2_trajectory import TrackTrajectory
 from ws4.sim import engine as sim_engine
 from ws4.sim.engine import Simulator
 from ws4.sim.treatment_windows import BLOCK, STRICT
@@ -157,8 +161,31 @@ def test_a_block_with_any_inoperable_fragment_is_refused(tmp_path: Path) -> None
     assert _fragment_state(simulator) == {1: (1, 40), 2: (1, 60)}
 
 
-def test_missing_treatment_on_one_track_vetoes_the_block(tmp_path: Path) -> None:
-    """A fragment whose track does not offer the treatment vetoes the whole block."""
+def test_missing_treatment_on_one_managed_track_vetoes_the_block(tmp_path: Path) -> None:
+    """A managed fragment whose track offers another treatment but not this one vetoes the block."""
+    dataset = _dataset(
+        tmp_path,
+        [_row(1, "CC", 40, 50, 2, 0), _row(9, "FT", 40, 50, 9, 0)],
+        [_product(1), _product(2)],
+        _fragments([(1, 1, 3.0, 40, 1), (2, 1, 2.0, 40, 9)]),
+    )
+    simulator = Simulator.from_dataset(dataset)
+    disturbed = simulator.apply_treatments(_schedule([(1, "CC", 0)]), 0)
+    report = simulator.treatment_report[0]
+    assert disturbed == set()
+    assert report["treated_area_ha"] == pytest.approx(0.0)
+    assert report["managed_area_ha"] == pytest.approx(5.0)
+    assert report["ineligible_managed_area_ha"] == pytest.approx(2.0)
+    assert report["block_refused_area_ha"] == pytest.approx(5.0)
+    assert report["status_absent_area_ha"] == pytest.approx(2.0)
+    # The nonstandard partial-block mode still treats the eligible managed fragment alone.
+    partial = Simulator.from_dataset(dataset, treatment_eligibility=STRICT)
+    assert partial.apply_treatments(_schedule([(1, "CC", 0)]), 0) == {1}
+    assert partial.treatment_report[0]["treated_area_ha"] == pytest.approx(3.0)
+
+
+def test_an_unmanaged_fragment_does_not_veto_the_managed_part(tmp_path: Path) -> None:
+    """A fragment on a track with no treatments is unmanaged: it stays put and does not veto."""
     dataset = _dataset(
         tmp_path,
         [_row(1, "CC", 40, 50, 2, 0)],
@@ -168,14 +195,20 @@ def test_missing_treatment_on_one_track_vetoes_the_block(tmp_path: Path) -> None
     simulator = Simulator.from_dataset(dataset)
     disturbed = simulator.apply_treatments(_schedule([(1, "CC", 0)]), 0)
     report = simulator.treatment_report[0]
-    assert disturbed == set()
-    assert report["treated_area_ha"] == pytest.approx(0.0)
-    assert report["block_refused_area_ha"] == pytest.approx(5.0)
-    assert report["status_absent_area_ha"] == pytest.approx(2.0)
-    # The nonstandard partial-block mode still treats the eligible fragment alone.
-    partial = Simulator.from_dataset(dataset, treatment_eligibility=STRICT)
-    assert partial.apply_treatments(_schedule([(1, "CC", 0)]), 0) == {1}
-    assert partial.treatment_report[0]["treated_area_ha"] == pytest.approx(3.0)
+    assert disturbed == {1}
+    assert report["scheduled_area_ha"] == pytest.approx(5.0)
+    assert report["managed_area_ha"] == pytest.approx(3.0)
+    assert report["unmanaged_area_ha"] == pytest.approx(2.0)
+    assert report["ineligible_managed_area_ha"] == pytest.approx(0.0)
+    assert report["block_refused_area_ha"] == pytest.approx(0.0)
+    assert report["treated_area_ha"] == pytest.approx(3.0)
+    assert _products(simulator)["product.Volume"] == pytest.approx(3.0 * 120.0)
+    assert _fragment_state(simulator) == {1: (2, 0), 2: (9, 40)}
+    # The cached product path, Python and native kernel agree with the replay.
+    cached = Simulator.from_dataset(dataset).block_chain_products(1, [("CC", 0)])
+    assert cached == {(0, "product.Volume"): pytest.approx(3.0 * 120.0)}
+    optimizer = Optimizer.from_dataset(dataset, OptimizeConfig(years=30))
+    assert optimizer.candidates()[1]
 
 
 def test_heterogeneous_eligible_fragments_follow_their_own_transitions(tmp_path: Path) -> None:
@@ -279,6 +312,49 @@ def test_the_chain_prediction_matches_the_replay_for_mixed_blocks(tmp_path: Path
             assert replayed[0] == pytest.approx(700.0 + 39.9 * 120.0)
 
 
+def test_the_model2_and_factorized_paths_respect_the_managed_intersection(tmp_path: Path) -> None:
+    """The cached trajectory and option descriptor treat only an operable managed block."""
+    dataset = _dataset(
+        tmp_path,
+        [_row(1, "CC", 40, 50, 2, 0)],
+        [_product(1), _product(2)],
+        _fragments(
+            [
+                (1, 1, 3.0, 40, 1),
+                (2, 1, 2.0, 60, 1),
+                (3, 2, 4.0, 40, 1),
+                (4, 2, 1.0, 40, 9),
+            ]
+        ),
+    )
+    simulator = Simulator.from_dataset(dataset)
+    trajectory = TrackTrajectory.build(simulator, years=3, accounts=["product.Volume"])
+    assert trajectory.block_cells(1, [("CC", 0)], accounts=["product.Volume"]) == {}
+    cells = trajectory.block_cells(2, [("CC", 0)], accounts=["product.Volume"])
+    assert cells[(0, "product.Volume")] == pytest.approx(4.0 * 120.0)
+    arrays_track, arrays_offset, arrays_area = simulator._fragment_arrays()
+    by_block = simulator._block_index()
+    refused = _describe_option(
+        simulator,
+        [int(arrays_track[index]) for index in by_block[1]],
+        [int(arrays_offset[index]) for index in by_block[1]],
+        [float(arrays_area[index]) for index in by_block[1]],
+        [("CC", 0)],
+        3,
+    )
+    assert refused.events == ()
+    treated = _describe_option(
+        simulator,
+        [int(arrays_track[index]) for index in by_block[2]],
+        [int(arrays_offset[index]) for index in by_block[2]],
+        [float(arrays_area[index]) for index in by_block[2]],
+        [("CC", 0)],
+        3,
+    )
+    assert len(treated.events) == 1
+    assert treated.events[0].area == pytest.approx(4.0)
+
+
 def test_a_refused_block_changes_no_spatial_counter_or_route_cost(tmp_path: Path) -> None:
     """A refused block disturbs nothing: no patch metric, no violation, no product."""
     dataset = _dataset(
@@ -355,22 +431,45 @@ def test_the_process_path_refuses_a_block_with_an_ineligible_cohort() -> None:
     assert catalog.refused_blocks(state, [1, 2], "CC", {1: 7, 2: 7}) == {7}
 
 
-def test_the_process_path_refuses_a_block_with_a_cohort_without_the_treatment() -> None:
-    """A cohort whose track does not offer the treatment vetoes the block."""
-    catalog = _catalog([_row(1, "CC", 40, 50, 2, 0)])
+def test_the_process_path_refuses_a_block_with_a_managed_cohort_without_the_treatment() -> None:
+    """A managed cohort whose track offers another treatment but not this one vetoes the block."""
+    catalog = _catalog([_row(1, "CC", 40, 50, 2, 0), _row(9, "FT", 40, 50, 9, 0)])
     state = _cohort_state([(1, 45, 1.0, 1), (2, 45, 1.0, 9)])
     products, areas = catalog.harvest_report(state, [1, 2], "CC", 1.0, BLOCK, {1: 7, 2: 7})
     assert products == {}
     assert areas["harvested_area_ha"] == pytest.approx(0.0)
+    assert areas["managed_area_ha"] == pytest.approx(20.0)
+    assert areas["ineligible_managed_area_ha"] == pytest.approx(10.0)
+    assert areas["unmanaged_area_ha"] == pytest.approx(0.0)
     assert areas["block_refused_area_ha"] == pytest.approx(20.0)
+    assert catalog.refused_blocks(state, [1, 2], "CC", {1: 7, 2: 7}) == {7}
+
+
+def test_the_process_path_ignores_an_unmanaged_cohort() -> None:
+    """A cohort whose track offers no treatments stays unchanged and does not veto the block."""
+    catalog = _catalog([_row(1, "CC", 40, 50, 2, 0)])
+    state = _cohort_state([(1, 45, 1.0, 1), (2, 45, 1.0, 9)])
+    products, areas = catalog.harvest_report(state, [1, 2], "CC", 1.0, BLOCK, {1: 7, 2: 7})
+    assert products["product.Volume"] == pytest.approx(10.0 * 132.5)
+    assert areas["harvested_area_ha"] == pytest.approx(10.0)
+    assert areas["managed_area_ha"] == pytest.approx(10.0)
     assert areas["unmanaged_area_ha"] == pytest.approx(10.0)
+    assert areas["block_refused_area_ha"] == pytest.approx(0.0)
+    assert catalog.refused_blocks(state, [1, 2], "CC", {1: 7, 2: 7}) == set()
+    source = ScheduleSource({1: (("CC", 0),)}, {1: (1, 2)}, treatments=catalog, eligibility=BLOCK)
+    events = source.events(state, ProcessContext(year=0, phase="treatment", scenario_id="t"))
+    after = source.apply(state, events[0])
+    cohort_tracks = {
+        int(str(row.fragment_id)): int(str(row.track_id)) for row in after.cohorts.itertuples()
+    }
+    assert cohort_tracks == {1: 2, 2: 9}
 
 
 def test_the_process_apply_leaves_a_refused_block_unchanged() -> None:
     """A refused event changes no state and makes no product."""
     catalog = _catalog([_row(1, "CC", 40, 50, 2, 0)])
     source = ScheduleSource({1: (("CC", 0),)}, {1: (1, 2)}, treatments=catalog, eligibility=BLOCK)
-    state = _cohort_state([(1, 45, 1.0, 1), (2, 2, 1.0, 1)])
+    state = _cohort_state([(1, 45, 1.0, 1), (2, 55, 1.0, 1)])
     events = source.events(state, ProcessContext(year=0, phase="treatment", scenario_id="t"))
     after = source.apply(state, events[0])
     pd.testing.assert_frame_equal(after.cohorts, state.cohorts)

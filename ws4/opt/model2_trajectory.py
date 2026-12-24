@@ -134,7 +134,7 @@ class TrackTrajectory:
                 current_year = step
             # Pre-simulation snapshot at -1: advance by one from year zero is not applied.
             treatment = by_offset.get(step)
-            if treatment is not None:
+            if treatment is not None and not simulator._block_refused(tracks, offsets, treatment):
                 for index, track in enumerate(tracks):
                     age = offsets[index]
                     transition = simulator._transition_for(track, treatment, age)
@@ -410,31 +410,45 @@ class BlockAccountState:
         event_row = np.zeros((self.periods, len(self.accounts)), dtype=np.float64)
         # Per-fragment segment arrays.  Segment i is active from starts[i] through the next
         # segment start; its track/age are the anchors used by SplicedTimeline.state_at.
-        segments: list[tuple[list[int], list[int], list[int], float]] = []
-        for fragment_track, fragment_offset, area in zip(tracks, offsets, areas, strict=True):
-            starts = [0]
-            segment_tracks = [fragment_track]
-            segment_ages = [fragment_offset]
-            current_track = fragment_track
-            current_offset = fragment_offset
-            current_start = 0
-            for offset, treatment in ordered:
-                if offset < current_start or offset >= self.years:
+        # Events apply to the managed part only, and under the whole-block policy an event is
+        # applied to every managed fragment or to none.
+        current_tracks = [int(value) for value in tracks]
+        current_offsets = [int(value) for value in offsets]
+        current_starts = [0] * len(tracks)
+        history: list[list[tuple[int, int, int]]] = [
+            [(0, int(track), int(offset))] for track, offset in zip(tracks, offsets, strict=True)
+        ]
+        for offset, treatment in ordered:
+            if offset >= self.years:
+                continue
+            ages = [
+                current_offsets[index] + offset - current_starts[index]
+                for index in range(len(tracks))
+            ]
+            if simulator._block_refused(current_tracks, ages, treatment):
+                continue
+            for index, track in enumerate(current_tracks):
+                if offset < current_starts[index]:
                     continue
-                age = current_offset + offset - current_start
-                transition = simulator._transition_for(current_track, treatment, age)
+                age = ages[index]
+                transition = simulator._transition_for(track, treatment, age)
                 if transition is None:
                     continue
-                for curve, column in self._product_curves.get((current_track, treatment), ()):
-                    event_row[offset // self.period_width, column] += area * simulator._curve_value(
-                        curve, age
-                    )
-                current_track = int(transition[0])
-                current_offset = age + int(transition[1]) if transition[2] else int(transition[1])
-                current_start = offset
-                starts.append(offset)
-                segment_tracks.append(current_track)
-                segment_ages.append(current_offset)
+                for curve, column in self._product_curves.get((track, treatment), ()):
+                    event_row[offset // self.period_width, column] += areas[
+                        index
+                    ] * simulator._curve_value(curve, age)
+                current_tracks[index] = int(transition[0])
+                current_offsets[index] = (
+                    age + int(transition[1]) if transition[2] else int(transition[1])
+                )
+                current_starts[index] = offset
+                history[index].append((offset, current_tracks[index], current_offsets[index]))
+        segments: list[tuple[list[int], list[int], list[int], float]] = []
+        for index, area in enumerate(areas):
+            starts = [entry[0] for entry in history[index]]
+            segment_tracks = [entry[1] for entry in history[index]]
+            segment_ages = [entry[2] for entry in history[index]]
             segments.append((starts, segment_tracks, segment_ages, area))
         from bisect import bisect_right
 

@@ -919,7 +919,7 @@ class ProcessDataset:
         targets : sequence of Target, optional
             Targets priced against the final accounts.
         eligibility : str, optional
-            ``strict`` (default) or ``legacy`` treatment eligibility, see
+            ``block`` (default), ``strict``, or ``legacy`` treatment eligibility, see
             :mod:`ws4.sim.treatment_windows`.
         scenario_id : str, optional
             Scenario id.

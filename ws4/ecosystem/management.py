@@ -166,11 +166,13 @@ class ScheduleSource(DecisionSource):
         cohorts whose track offers the treatment, takes the compiled target track and age, and
         reports the product values it makes on the pre-treatment state.
     eligibility : str, optional
-        ``block`` (default) is the whole-block intersection: a block is treated only when every
-        positive-area cohort is operable for the treatment, and a cohort whose track does not
-        offer it vetoes the block as surely as one outside its window. ``strict`` (nonstandard,
-        historical audit) treats the eligible cohorts and skips the rest; ``legacy``
-        (nonstandard, historical audit) applies the last compiled row at any age.
+        ``block`` (default) is whole-block operability over the managed part: a block is
+        treated only when every positive-area managed cohort (one whose track offers treatments)
+        is operable for the treatment. A managed cohort whose track does not offer the treatment
+        vetoes the block as surely as one outside its window; unmanaged cohorts stay unchanged
+        and are outside the test. ``strict`` (nonstandard, historical audit) treats the eligible
+        managed cohorts and skips the rest; ``legacy`` (nonstandard, historical audit) applies
+        the last compiled row at any age.
     batch : bool, optional
         Emit one event per treatment and year instead of one event per fragment (default
         True). The batch event names its blocks and applies the harvest in one vectorized

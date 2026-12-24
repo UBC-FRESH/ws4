@@ -65,6 +65,7 @@ def gather_chain_products(
     product_slots: np.ndarray,
     table: np.ndarray,
     age_max: int,
+    track_managed: np.ndarray,
     require_all: int,
     out_year: np.ndarray,
     out_slot: np.ndarray,
@@ -92,9 +93,14 @@ def gather_chain_products(
         The curve table, indexed by row and integer age.
     age_max : int
         The largest valid age column.
+    track_managed : numpy.ndarray
+        Per track slot, 1 when the track offers any compiled treatment (the block's managed
+        part) and 0 when it offers none (the unmanaged part). Unmanaged fragments are outside
+        the intersection and never transition.
     require_all : int
-        When 1, a treatment is applied only if every fragment of the block is operable for
-        it, which is the whole-block intersection; otherwise each fragment resolves alone.
+        When 1, a treatment is applied only if every managed fragment of the block is operable
+        for it, which is the whole-block intersection; otherwise each managed fragment resolves
+        alone.
     out_year, out_slot, out_value : numpy.ndarray
         Output buffers (at least the number of cells long).
 
@@ -121,6 +127,9 @@ def gather_chain_products(
         for i in range(n):
             track = tracks[i]
             raw_age = ages[i]
+            if track_managed[track] == 0:
+                chosen[i] = -1
+                continue
             first = window_start[track, slot]
             last = first + window_count[track, slot]
             matched = 0
@@ -245,6 +254,10 @@ class ProductKernel:
             | {int(track) for track in simulator.treatments["new_track"].unique()}
         )
         self.track_slot = {track: index for index, track in enumerate(tracks)}
+        self.track_managed = np.asarray(
+            [1 if int(track) in simulator._managed_tracks else 0 for track in tracks],
+            dtype=np.int64,
+        )
         self.max_products = 1
         rows: list[int] = []
         slots: list[int] = []
@@ -387,6 +400,7 @@ class ProductKernel:
             self.product_slots,
             self.table,
             self.age_max,
+            self.track_managed,
             1 if self.policy == "block" else 0,
             self._out[0],
             self._out[1],

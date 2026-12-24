@@ -418,9 +418,9 @@ def evaluate_process_schedule(
         cohorts take the target track.
     treatments : CompiledTreatments or None, optional
         Compiled treatment and product definitions. When given, a harvest applies only where
-        the track offers the treatment and reports the products it makes.
+        the managed cohort's track offers the treatment and reports the products it makes.
     eligibility : str, optional
-        ``strict`` (default) or ``legacy`` treatment eligibility, see
+        ``block`` (default), ``strict``, or ``legacy`` treatment eligibility, see
         :mod:`ws4.sim.treatment_windows`.
     scenario_id : str, optional
         Scenario id stamped on events (default ``process-schedule``).
