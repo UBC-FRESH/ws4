@@ -475,6 +475,32 @@ def test_the_process_apply_leaves_a_refused_block_unchanged() -> None:
     pd.testing.assert_frame_equal(after.cohorts, state.cohorts)
 
 
+def test_a_mixed_batch_harvest_treats_eligible_blocks_and_refuses_ineligible_blocks() -> None:
+    """One batch with accepted and refused blocks keeps its cohort and definition rows aligned."""
+    catalog = _catalog([_row(1, "CC", 40, 50, 2, 0)])
+    source = ScheduleSource(
+        {1: (("CC", 0),), 2: (("CC", 0),)},
+        {1: (1,), 2: (2, 3)},
+        treatments=catalog,
+        eligibility=BLOCK,
+    )
+    state = _cohort_state([(1, 45, 1.0, 1), (2, 45, 1.0, 1), (3, 55, 1.0, 1)])
+    events = source.events(state, ProcessContext(year=0, phase="treatment", scenario_id="t"))
+    assert len(events) == 1
+    attributes = {key: value for key, value in events[0].attributes if key != "batch"}
+    assert attributes["scheduled_area_ha"] == pytest.approx(30.0)
+    assert attributes["managed_area_ha"] == pytest.approx(30.0)
+    assert attributes["block_refused_area_ha"] == pytest.approx(20.0)
+    assert attributes["harvested_area_ha"] == pytest.approx(10.0)
+    assert attributes["product.Volume"] == pytest.approx(10.0 * 132.5)
+    after = source.apply(state, events[0])
+    after.check_area_conservation()
+    by_fragment = after.cohorts.groupby("fragment_id")["age"].first().to_dict()
+    assert by_fragment == {1: 0, 2: 45, 3: 55}
+    tracks = after.cohorts.sort_values(["fragment_id", "age"])["track_id"].astype(int).tolist()
+    assert tracks == [2, 1, 1]
+
+
 def test_the_process_path_treats_a_heterogeneous_eligible_block() -> None:
     """When every cohort qualifies, each takes its own window's destination."""
     catalog = _catalog([_row(1, "CC", 40, 50, 2, 0), _row(2, "CC", 60, 70, 1, 5)])

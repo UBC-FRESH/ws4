@@ -140,6 +140,60 @@ def test_replay_schedule_refuses_the_inoperable_block(tmp_path: Path) -> None:
     assert result["treated_area_ha"] == 0.0
     assert result["harvested_volume_m3"] == 0.0
     assert result["decade1_m3"] == 0.0
+    assert result["spatial_checks"] == "unavailable"
+    assert result["opening_violations"] == "unavailable"
+    assert result["green_up_violations"] == "unavailable"
+
+
+def test_replay_schedule_checks_spatial_constraints_with_topology(tmp_path: Path) -> None:
+    """With a topology the replay reports realized opening and green-up violations."""
+    dataset = _dataset(tmp_path)
+    schedule = tmp_path / "schedule.csv"
+    pd.DataFrame(
+        [(3, "CC", 0), (4, "CC", 0)],
+        columns=["block_id", "treatment", "offset"],
+    ).to_csv(schedule, index=False)
+    topology = tmp_path / "topology.csv"
+    topology.write_text("src_block,dst_block,distance_m\n3,4,10\n", encoding="utf-8")
+    # Add a 50 ha eligible block 4 adjacent to block 3 (4 ha): the opening exceeds 40 ha and
+    # treating both in year 0 violates green-up.
+    fragments = pd.read_parquet(dataset / "fragments.parquet")
+    extra = pd.DataFrame(
+        [{"fragment_id": 6, "block_id": 4, "area_ha": 50.0, "age": 40, "track_id": 1}]
+    )
+    pd.concat([fragments, extra], ignore_index=True).to_parquet(
+        dataset / "fragments.parquet", index=False
+    )
+    result = audit.replay_schedule(
+        Simulator.from_dataset(dataset), schedule, 10, tmp_path / "run", topology=topology
+    )
+    assert result["treated_area_ha"] == 54.0
+    assert result["spatial_checks"] == "performed"
+    assert result["opening_violations"] == 1
+    assert result["green_up_violations"] == 1
+
+
+def test_replay_schedule_retains_a_partial_final_period(tmp_path: Path) -> None:
+    """Harvest in the final partial period is counted in the total and its period bucket."""
+    dataset = _dataset(tmp_path)
+    fragments = pd.read_parquet(dataset / "fragments.parquet")
+    extra = pd.DataFrame(
+        [{"fragment_id": 6, "block_id": 4, "area_ha": 2.0, "age": 30, "track_id": 1}]
+    )
+    pd.concat([fragments, extra], ignore_index=True).to_parquet(
+        dataset / "fragments.parquet", index=False
+    )
+    schedule = tmp_path / "schedule.csv"
+    pd.DataFrame([(4, "CC", 12)], columns=["block_id", "treatment", "offset"]).to_csv(
+        schedule, index=False
+    )
+    result = audit.replay_schedule(Simulator.from_dataset(dataset), schedule, 15, tmp_path / "run")
+    # At year 12 the age is 42; the product curve is 0 at 0, 120 at 40 and 220 at 80
+    # (125 ha-equivalent m3 per ha at 42), so 2 ha yields 250 m3 in the partial second period.
+    assert result["complete_periods"] == 1
+    assert result["decade1_m3"] == 0.0
+    assert result["decade2_m3"] == pytest.approx(250.0)
+    assert result["harvested_volume_m3"] == pytest.approx(250.0)
 
 
 def test_main_writes_the_tables(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -179,3 +233,6 @@ def test_main_writes_the_tables(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     assert float(replay[0]["treated_area_ha"]) == 4.0
     assert float(replay[0]["decade1_m3"]) == pytest.approx(480.0)
     assert replay[0]["decades_within_band"] == "True"
+    assert replay[0]["spatial_checks"] == "unavailable"
+    assert replay[0]["opening_violations"] == "unavailable"
+    assert replay[0]["green_up_violations"] == "unavailable"

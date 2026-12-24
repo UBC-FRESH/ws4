@@ -8,12 +8,17 @@ fragments on a track that offers at least one compiled treatment. Fragments on a
 treatments are the unmanaged part, are outside the intersection and are reported separately.
 When a portfolio manifest is given it replays every schedule under the same rule and reports the
 refused area, the products, the decadal harvest against the band, and the realized opening and
-green-up violations.
+green-up violations when a topology is supplied. Without a topology the spatial checks are
+reported as unavailable, never as zero. Product volume is summed over the whole horizon; a final
+partial period (when ``years`` is not a multiple of ten) is retained in its period bucket and in
+``harvested_volume_m3`` and is excluded from the full-decade band check (``complete_periods``
+full decades participate).
 
 Command-line usage::
 
     python scripts/block_eligibility_audit.py --dataset path/to/subset --out path/to/audit \\
-        --portfolio path/to/portfolio.csv --years 30 --examples 40
+        --portfolio path/to/portfolio.csv --topology path/to/topology.csv --years 30 \\
+        --examples 40
 """
 
 from __future__ import annotations
@@ -278,7 +283,11 @@ def summarise(rows: list[dict[str, object]]) -> dict[str, object]:
 
 
 def replay_schedule(
-    simulator: Simulator, schedule: Path, years: int, out_dir: Path
+    simulator: Simulator,
+    schedule: Path,
+    years: int,
+    out_dir: Path,
+    topology: Path | None = None,
 ) -> dict[str, object]:
     """Replay one schedule under the whole-block rule and summarise the outcome.
 
@@ -292,43 +301,59 @@ def replay_schedule(
         The horizon.
     out_dir : Path
         The run directory to write.
+    topology : Path or None, optional
+        The pinned block topology. When given, the opening and green-up constraints are checked
+        against it; otherwise the spatial checks are reported as unavailable, not as zero.
 
     Returns
     -------
     dict of str to object
-        Refused and treated areas, the harvested volume, the decadal harvest, and the opening
-        and green-up violations of the treated blocks.
+        Refused and treated areas, the harvested volume over the whole horizon, the full-decade
+        and any partial-period harvests, the spatial check status and the opening and green-up
+        violations of the treated blocks.
     """
-    simulator.run(
-        schedule_csv=schedule,
-        years=years,
-        out_dir=out_dir,
-        treatment_report=out_dir / "treatment_report.csv",
-        max_opening_ha=MAX_OPENING_HA,
-        min_green_up_years=MIN_GREEN_UP_YEARS,
-    )
+    run_options: dict[str, object] = {
+        "schedule_csv": schedule,
+        "years": years,
+        "out_dir": out_dir,
+        "treatment_report": out_dir / "treatment_report.csv",
+        "max_opening_ha": MAX_OPENING_HA,
+        "min_green_up_years": MIN_GREEN_UP_YEARS,
+    }
+    if topology is not None:
+        run_options["topology_csv"] = topology
+    simulator.run(**run_options)  # type: ignore[arg-type]
     areas: dict[str, float] = defaultdict(float)
     for row in read_rows(out_dir / "treatment_report.csv"):
         for key, value in row.items():
             if key.endswith("_area_ha") and value:
                 areas[key] += float(value)
-    decades = [0.0] * (years // PERIOD_WIDTH)
+    periods = (max(0, years) + PERIOD_WIDTH - 1) // PERIOD_WIDTH
+    decades = [0.0] * periods
     for row in read_rows(out_dir / "product_values.csv"):
         if row["account"] != HARVEST_ACCOUNT:
             continue
-        index = int(row["offset"]) // PERIOD_WIDTH
-        if 0 <= index < len(decades):
+        offset = int(row["offset"])
+        index = offset // PERIOD_WIDTH
+        if 0 <= offset < years and 0 <= index < periods:
             decades[index] += float(row["value"])
     violations = out_dir / "spatial_violations.csv"
-    openings = 0
-    green_up = 0
-    if violations.is_file():
+    if topology is not None and violations.is_file():
+        spatial_checks = "performed"
+        opening_count = 0
+        green_up_count = 0
         for row in read_rows(violations):
             kind = str(row.get("kind", row.get("rule", "")))
             if "opening" in kind:
-                openings += 1
+                opening_count += 1
             elif "green" in kind:
-                green_up += 1
+                green_up_count += 1
+        openings: object = opening_count
+        green_up: object = green_up_count
+    else:
+        spatial_checks = "unavailable"
+        openings = "unavailable"
+        green_up = "unavailable"
     return {
         "scheduled_area_ha": round(areas["scheduled_area_ha"], 3),
         "treated_area_ha": round(areas["treated_area_ha"], 3),
@@ -337,7 +362,9 @@ def replay_schedule(
         "managed_area_ha": round(areas["managed_area_ha"], 3),
         "ineligible_managed_area_ha": round(areas["ineligible_managed_area_ha"], 3),
         "harvested_volume_m3": round(sum(decades), 3),
+        "complete_periods": max(0, years) // PERIOD_WIDTH,
         **{f"decade{index + 1}_m3": round(value, 1) for index, value in enumerate(decades)},
+        "spatial_checks": spatial_checks,
         "opening_violations": openings,
         "green_up_violations": green_up,
     }
@@ -355,6 +382,12 @@ def main() -> None:
     parser.add_argument("--dataset", required=True, type=Path, help="compiled dataset directory")
     parser.add_argument("--out", required=True, type=Path, help="output directory")
     parser.add_argument("--portfolio", type=Path, default=None, help="portfolio manifest CSV")
+    parser.add_argument(
+        "--topology",
+        type=Path,
+        default=None,
+        help="block topology CSV for realized opening and green-up checks",
+    )
     parser.add_argument("--years", type=int, default=30, help="replay horizon")
     parser.add_argument("--examples", type=int, default=40, help="refused blocks to list")
     parser.add_argument(
@@ -414,16 +447,24 @@ def main() -> None:
         band = float(entry.get("band_m3", 0.0) or 0.0)
         fresh = Simulator.from_dataset(args.dataset, treatment_eligibility=BLOCK)
         replay_root = args.out if args.replay_dir is None else args.replay_dir
-        result = replay_schedule(fresh, schedule, args.years, replay_root / f"replay_{candidate}")
+        result = replay_schedule(
+            fresh,
+            schedule,
+            args.years,
+            replay_root / f"replay_{candidate}",
+            topology=args.topology,
+        )
+        complete_periods = int(str(result["complete_periods"]))
         within = [
             band * (1.0 - BAND) <= _num(result[f"decade{index + 1}_m3"]) <= band * (1.0 + BAND)
-            for index in range(args.years // PERIOD_WIDTH)
+            for index in range(complete_periods)
         ]
         replay_rows.append(
             {
                 "candidate": candidate,
                 "spatial": entry.get("spatial", ""),
                 "band_m3": round(band, 1),
+                "band_periods_checked": complete_periods,
                 **result,
                 "decades_within_band": all(within),
             }

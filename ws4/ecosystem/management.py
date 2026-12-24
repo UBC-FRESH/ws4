@@ -459,7 +459,9 @@ class ScheduleSource(DecisionSource):
             ]
             source_tracks = [track for track, flag in zip(source_tracks, keep, strict=True) if flag]
             source_ages = [age for age, flag in zip(source_ages, keep, strict=True) if flag]
-            definitions = [definition for definition in definitions if definition is not None]
+            definitions = [
+                definition for definition, flag in zip(definitions, keep, strict=True) if flag
+            ]
             if group.empty:
                 return state
         removed = group["area_fraction"].astype(float) * fraction
