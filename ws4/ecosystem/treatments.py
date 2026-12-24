@@ -5,16 +5,22 @@ This module carries the same definitions into the process engine, so a harvest e
 what its treatment produces on the realized pre-treatment cohort state instead of only the area
 it removes.
 
-Resolution follows :mod:`ws4.sim.treatment_windows`. Under the ``strict`` policy a cohort is
-treated only when its pre-event age falls inside a compiled window of its track's treatment and
-the eligible rows agree; a cohort outside every window keeps its state, produces nothing, and is
-reported as skipped. Under the ``legacy`` policy the last row of a ``(track_id, treatment)`` key
-wins and applies at any age, which is what the simulator did before `UBC-FRESH/ws4#1439` was
-fixed; it exists so an existing replay can be reproduced and is not the strict result.
+Resolution follows :mod:`ws4.sim.treatment_windows`. Under the default ``block`` policy a
+block treatment applies only when every managed cohort (a cohort whose track offers treatments)
+is eligible; unmanaged cohorts stay unchanged. Under the nonstandard ``strict`` policy a managed
+cohort is treated only when its pre-event age falls inside a compiled window of its track's
+treatment and the eligible rows agree; an ineligible managed cohort keeps its state, produces
+nothing, and is reported as skipped. Under the nonstandard ``legacy`` policy the last row of a
+``(track_id, treatment)`` key wins and applies at any age, which is what the simulator did before
+`UBC-FRESH/ws4#1439` was fixed; it exists so an existing replay can be reproduced.
 
 The compiled ``products`` table is keyed by ``(track_id, treatment)`` and carries no age window,
 so product pricing is the same for every window of a key. Only the destination track and age
 offset differ between windows.
+
+Treatment eligibility is evaluated on the block's managed part: the cohorts whose track offers at
+least one compiled treatment. Cohorts on a track with no treatment rows are the unmanaged part;
+they stay unchanged and are outside the block's operability intersection.
 """
 
 from __future__ import annotations
@@ -150,11 +156,15 @@ class CompiledTreatments:
     windows : TreatmentWindows or None
         Every compiled row with its age window. None when the table carries no age bounds, in
         which case only the legacy policy is available.
+    managed_tracks : frozenset of int
+        The tracks that offer at least one compiled treatment. A cohort on any other track is
+        part of the block's unmanaged area and no treatment is eligible there.
     """
 
     definitions: Mapping[tuple[int, str], TreatmentDefinition]
     curves: CurveTable
     windows: TreatmentWindows | None = None
+    managed_tracks: frozenset[int] = frozenset()
 
     @classmethod
     def from_tables(
@@ -224,7 +234,15 @@ class CompiledTreatments:
             # A table without age bounds cannot be resolved by age; the legacy policy stays
             # available and the strict policy is refused rather than guessed.
             windows = None
-        return cls(definitions=definitions, curves=CurveTable.from_curves(curves), windows=windows)
+        managed_tracks = frozenset(
+            _as_int(row.track_id, "track_id") for row in treatments.itertuples(index=False)
+        )
+        return cls(
+            definitions=definitions,
+            curves=CurveTable.from_curves(curves),
+            windows=windows,
+            managed_tracks=managed_tracks,
+        )
 
     @property
     def strict_available(self) -> bool:
@@ -236,6 +254,22 @@ class CompiledTreatments:
             True when age-aware resolution is possible.
         """
         return self.windows is not None
+
+    def is_managed(self, track: int) -> bool:
+        """Return whether a track offers any compiled treatment.
+
+        Parameters
+        ----------
+        track : int
+            The track identifier.
+
+        Returns
+        -------
+        bool
+            True when the track is part of a block's managed part; False when the cohort is
+            part of the unmanaged area and no treatment is eligible there.
+        """
+        return int(track) in self.managed_tracks
 
     def offers(self, track: int, treatment: str) -> bool:
         """Return whether a track offers a treatment.
@@ -301,7 +335,7 @@ class CompiledTreatments:
         return self.windows.resolve(track, treatment, age)
 
     def definition_for(
-        self, track: int, treatment: str, age: float, eligibility: str = STRICT
+        self, track: int, treatment: str, age: float, eligibility: str = BLOCK
     ) -> tuple[TreatmentDefinition | None, Resolution | None]:
         """Return the definition a policy applies to a cohort, and its resolution.
 
@@ -314,7 +348,7 @@ class CompiledTreatments:
         age : float
             The cohort's age before the event.
         eligibility : str, optional
-            ``strict`` or ``legacy``.
+            ``block`` (default), ``strict``, or ``legacy``.
 
         Returns
         -------
@@ -375,16 +409,22 @@ class CompiledTreatments:
         fragments: Iterable[int],
         treatment: str,
         fraction: float = 1.0,
-        eligibility: str = STRICT,
+        eligibility: str = BLOCK,
         block_of_fragment: Mapping[int, int] | None = None,
     ) -> tuple[dict[str, float], dict[str, float]]:
         """Return the product values a treatment makes and the areas it acts on.
 
         A cohort contributes its area, which is its area fraction times the fragment area times
-        the harvested fraction, times the product curve at the cohort's current age. Under the
-        strict policy a cohort contributes only when its age resolves to a compiled window; a
-        cohort whose track does not offer the treatment, whose age is outside every window, or
-        whose eligible rows conflict contributes nothing and its area is reported by reason.
+        the harvested fraction, times the product curve at the cohort's current age. Treatment
+        eligibility and operability are tested on the managed part: cohorts on tracks that offer
+        at least one compiled treatment. Cohorts on a track with no treatments are the unmanaged
+        part; they remain unchanged and are reported as unmanaged area.
+
+        Under the default block policy a treatment applies to a block only when every managed
+        cohort is operable for it: its track offers the treatment, its age resolves to a
+        compiled window and the eligible rows agree. Any failure vetoes the whole block. Under
+        the nonstandard strict policy a managed cohort contributes only when its age resolves
+        to a compiled window; the nonstandard legacy policy applies the last compiled row.
 
         Parameters
         ----------
@@ -397,7 +437,7 @@ class CompiledTreatments:
         fraction : float, optional
             The harvested fraction of each cohort (default 1.0).
         eligibility : str, optional
-            ``strict`` or ``legacy``.
+            ``block`` (default), ``strict``, or ``legacy``.
         block_of_fragment : mapping of int to int or None, optional
             Fragment to block, so a block that was only partly treated can be flagged. When
             omitted, ``partial_block_count`` is 0.
@@ -412,7 +452,8 @@ class CompiledTreatments:
             ``skipped_area_ha``, ``skipped_outside_window_area_ha``,
             ``skipped_conflict_area_ha``, ``outside_window_area_ha`` (the legacy last-row
             diagnostic), ``outside_window_union_area_ha`` (outside every window of the key),
-            and one ``status_<name>_area_ha`` per resolution status.
+            ``managed_area_ha``, ``ineligible_managed_area_ha``, ``unmanaged_area_ha``,
+            ``block_refused_area_ha``, and one ``status_<name>_area_ha`` per resolution status.
 
         Raises
         ------
@@ -455,8 +496,8 @@ class CompiledTreatments:
         totals: dict[str, float] = {}
         if frame.empty or not wanted:
             return totals, areas
-        # The whole-block policy refuses a block when one cohort whose track offers the treatment
-        # is ineligible, so the refused blocks are known before anything is applied.
+        # The whole-block policy refuses a block when one managed cohort (a cohort whose track
+        # offers treatments) is ineligible; unmanaged cohorts are outside the test.
         refused_blocks: set[int] = set()
         windows = self.windows
         if eligibility == BLOCK and windows is not None:
@@ -468,10 +509,13 @@ class CompiledTreatments:
                 if block is None or block in refused_blocks:
                     continue
                 track = _as_int(row.track_id, "track_id")
+                if not self.is_managed(track):
+                    continue
                 if self.definitions.get((track, treatment)) is None:
+                    refused_blocks.add(block)
                     continue
                 status = windows.resolve(track, treatment, _as_float(row.age, "age")).status
-                if status in (OUTSIDE, CONFLICT):
+                if status not in (SINGLE, EQUIVALENT):
                     refused_blocks.add(block)
         for row in frame.itertuples(index=False):
             fragment = int(str(row.fragment_id))
@@ -492,21 +536,22 @@ class CompiledTreatments:
                 else Resolution(ABSENT if legacy is None else SINGLE, None, ())
             )
             areas[f"status_{resolution.status}_area_ha"] += cohort_area
-            if legacy is None:
+            if not self.is_managed(track):
                 areas["skipped_area_ha"] += cohort_area
                 areas["unmanaged_area_ha"] += cohort_area
                 continue
             areas["managed_area_ha"] += cohort_area
-            if resolution.status in (OUTSIDE, CONFLICT):
+            if resolution.status not in (SINGLE, EQUIVALENT):
                 areas["ineligible_managed_area_ha"] += cohort_area
+            if block is not None and block in refused_blocks:
+                areas["block_refused_area_ha"] += cohort_area
             weight = cohort_area * float(fraction)
             outside_union = resolution.status == OUTSIDE
             if outside_union:
                 areas["outside_window_union_area_ha"] += weight
-            if age < legacy.begin or age > legacy.end:
+            if legacy is not None and (age < legacy.begin or age > legacy.end):
                 areas["outside_window_area_ha"] += weight
             if block is not None and block in refused_blocks:
-                areas["block_refused_area_ha"] += cohort_area
                 continue
             if eligibility in (STRICT, BLOCK):
                 if not resolution.eligible or resolution.window is None:
@@ -517,6 +562,8 @@ class CompiledTreatments:
                     continue
                 definition = self._definition_from_window(resolution.window)
             else:
+                if legacy is None:
+                    continue
                 definition = legacy
             areas["eligible_area_ha"] += cohort_area
             if block is not None:
@@ -545,6 +592,9 @@ class CompiledTreatments:
         block_of_fragment: Mapping[int, int] | None,
     ) -> set[int]:
         """Return the blocks the whole-block policy refuses for a treatment.
+
+        Only managed cohorts (whose track offers at least one treatment) are part of the test;
+        a cohort on a track with no treatments is the unmanaged part and does not veto.
 
         Parameters
         ----------
@@ -578,10 +628,13 @@ class CompiledTreatments:
             if block is None or block in refused:
                 continue
             track = _as_int(row.track_id, "track_id")
+            if not self.is_managed(track):
+                continue
             if self.definitions.get((track, treatment)) is None:
+                refused.add(block)
                 continue
             status = windows.resolve(track, treatment, _as_float(row.age, "age")).status
-            if status in (OUTSIDE, CONFLICT):
+            if status not in (SINGLE, EQUIVALENT):
                 refused.add(block)
         return refused
 
@@ -591,7 +644,7 @@ class CompiledTreatments:
         fragments: Iterable[int],
         treatment: str,
         fraction: float = 1.0,
-        eligibility: str = STRICT,
+        eligibility: str = BLOCK,
     ) -> dict[str, float]:
         """Return the product values a treatment makes on the realized state.
 
@@ -606,7 +659,7 @@ class CompiledTreatments:
         fraction : float, optional
             The harvested fraction of each cohort (default 1.0).
         eligibility : str, optional
-            ``strict`` or ``legacy``.
+            ``block`` (default), ``strict``, or ``legacy``.
 
         Returns
         -------

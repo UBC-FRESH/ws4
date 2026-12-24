@@ -90,12 +90,12 @@ class Simulator:
     dataset_dir : Path
         A compiled matrix dataset directory.
     treatment_eligibility : str, optional
-        ``strict`` (default) applies a treatment only when the fragment's pre-event age falls
-        inside a compiled window of its track's treatment and the eligible rows agree;
-        ``legacy`` applies the last compiled row of the key at any age.
+        ``block`` (default) is whole-block operability over the managed part; ``strict``
+        (nonstandard) treats eligible fragments and skips the rest; ``legacy`` (nonstandard)
+        applies the last compiled row of the key at any age.
     """
 
-    def __init__(self, dataset_dir: Path, treatment_eligibility: str = STRICT) -> None:
+    def __init__(self, dataset_dir: Path, treatment_eligibility: str = BLOCK) -> None:
         """Load the compiled dataset and initialize each fragment's offset age.
 
         Parameters
@@ -103,11 +103,14 @@ class Simulator:
         dataset_dir : Path
             The compiled dataset directory.
         treatment_eligibility : str, optional
-            ``strict`` (default) applies a treatment only when the fragment's pre-event age
-            falls inside a compiled window of its track's treatment and the eligible rows
-            agree. ``legacy`` applies the last compiled row of the key at any age, which is
-            the behaviour before `UBC-FRESH/ws4#1439` was fixed. ``block`` refuses the whole
-            block when one managed fragment is ineligible.
+            ``block`` (default) is whole-block operability over the managed part: a treatment
+            applies only when every managed constituent fragment's track offers it, its own
+            pre-event age lies inside a compiled window of that track, and the eligible rows
+            agree; otherwise the whole block is refused and keeps its state. Fragments on a
+            track with no treatments are the block's unmanaged part: they are outside the test
+            and remain unchanged. ``strict`` (nonstandard, historical audit) treats the eligible
+            fragments of a block and skips the rest. ``legacy`` (nonstandard, historical audit)
+            applies the last compiled row of the key at any age.
 
         Raises
         ------
@@ -170,6 +173,12 @@ class Simulator:
             )
             for row in self.treatments.itertuples(index=False)
         }
+        # A track that offers any treatment is part of a block's managed part. A track with
+        # no treatment rows is the unmanaged (for example retained) part: no treatment is
+        # eligible there, so it neither vetoes a block treatment nor transitions.
+        self._managed_tracks: frozenset[int] = frozenset(
+            track for track, _treatment in self._treatment_by_key
+        )
         # Every compiled treatment row with its age window, which is what the strict policy
         # resolves against the fragment's pre-event age.
         try:
@@ -178,10 +187,10 @@ class Simulator:
             )
         except TreatmentWindowError:
             self._treatment_windows = None
-        if self.treatment_eligibility == STRICT and self._treatment_windows is None:
+        if self.treatment_eligibility in (STRICT, BLOCK) and self._treatment_windows is None:
             raise ValueError(
-                "the compiled treatments table has no begin/end columns, so the strict "
-                "eligibility policy cannot be applied; use treatment_eligibility='legacy'"
+                "the compiled treatments table has no begin/end columns, so the strict and "
+                "whole-block policies cannot be applied; use treatment_eligibility='legacy'"
             )
         # One row per applied treatment, for the eligibility report.
         self.treatment_report: list[dict[str, object]] = []
@@ -341,7 +350,7 @@ class Simulator:
             )
 
     @classmethod
-    def from_dataset(cls, dataset_dir: Path, treatment_eligibility: str = STRICT) -> Simulator:
+    def from_dataset(cls, dataset_dir: Path, treatment_eligibility: str = BLOCK) -> Simulator:
         """Build a simulator that reads the given compiled dataset.
 
         Parameters
@@ -349,7 +358,7 @@ class Simulator:
         dataset_dir : Path
             The compiled dataset directory.
         treatment_eligibility : str, optional
-            ``strict`` (default) or ``legacy``; see :class:`Simulator`.
+            ``block`` (default), ``strict``, or ``legacy``; see :class:`Simulator`.
 
         Returns
         -------
@@ -389,8 +398,21 @@ class Simulator:
             return None
         return (window.new_track, window.new_offset, window.relative)
 
-    def _block_refused(self, tracks: np.ndarray, offsets: np.ndarray, treatment: str) -> bool:
+    def _block_refused(
+        self,
+        tracks: Sequence[int] | np.ndarray,
+        offsets: Sequence[int] | np.ndarray,
+        treatment: str,
+    ) -> bool:
         """Return whether the whole-block policy refuses this treatment on these fragments.
+
+        Operability is tested on the block's managed part: the fragments whose track offers at
+        least one compiled treatment. Every managed fragment must be operable for the proposed
+        treatment: its own track must offer the treatment, its own pre-event age must fall
+        inside a compiled window of that track, and the eligible rows must agree. A missing
+        treatment on a managed fragment vetoes the block as surely as an age outside its
+        window. Fragments on tracks with no treatments are the block's unmanaged part and are
+        outside the test.
 
         Parameters
         ----------
@@ -404,15 +426,15 @@ class Simulator:
         Returns
         -------
         bool
-            True when the policy is ``block`` and at least one fragment whose track offers the
-            treatment is outside every window or has conflicting eligible rows. Fragments whose
-            track does not offer the treatment are not part of the test.
+            True when the policy is ``block`` and at least one managed fragment is inoperable
+            for the treatment, for any reason.
         """
         if self.treatment_eligibility != BLOCK:
             return False
         return any(
-            self._status_for(int(track), treatment, int(offset)) in (OUTSIDE, CONFLICT)
+            self._status_for(int(track), treatment, int(offset)) not in (SINGLE, EQUIVALENT)
             for track, offset in zip(tracks, offsets, strict=True)
+            if int(track) in self._managed_tracks
         )
 
     def _status_for(self, track: int, treatment: str, age: float) -> str:
@@ -609,9 +631,12 @@ class Simulator:
             block_id = _as_int(row.block_id)
             label = str(row.treatment)
             indices = by_block.get(block_id, [])
+            track_ids = [int(tracks[index]) for index in indices]
+            fragment_offsets = [int(offsets[index]) for index in indices]
+            managed = [track in self._managed_tracks for track in track_ids]
             statuses = [
-                self._status_for(int(tracks[index]), label, int(offsets[index]))
-                for index in indices
+                self._status_for(track, label, fragment_offset)
+                for track, fragment_offset in zip(track_ids, fragment_offsets, strict=True)
             ]
             refused_block = self._block_refused(
                 tracks[indices] if indices else tracks[:0],
@@ -619,12 +644,16 @@ class Simulator:
                 label,
             )
             for position, index in enumerate(indices):
-                key = (int(tracks[index]), label)
-                fragment_offset = int(offsets[index])
+                track = track_ids[position]
+                key = (track, label)
+                fragment_offset = fragment_offsets[position]
                 area = float(areas[index])
                 status = statuses[position]
+                is_managed = managed[position]
                 transition = (
-                    None if refused_block else self._transition_for(key[0], label, fragment_offset)
+                    None
+                    if refused_block or not is_managed
+                    else self._transition_for(track, label, fragment_offset)
                 )
                 bucket = report.setdefault(
                     (int(offset), block_id, label),
@@ -644,14 +673,14 @@ class Simulator:
                 )
                 bucket["scheduled_area_ha"] += area
                 bucket[f"status_{status}_area_ha"] += area
-                if status == ABSENT:
+                if not is_managed:
                     bucket["unmanaged_area_ha"] += area
                 else:
                     bucket["managed_area_ha"] += area
-                    if status in (OUTSIDE, CONFLICT):
+                    if status not in (SINGLE, EQUIVALENT):
                         bucket["ineligible_managed_area_ha"] += area
-                if refused_block:
-                    bucket["block_refused_area_ha"] += area
+                    if refused_block:
+                        bucket["block_refused_area_ha"] += area
                 if transition is None:
                     continue
                 bucket["treated_area_ha"] += area
@@ -1183,6 +1212,16 @@ class Simulator:
         event_year = int(event[1]) if event is not None else -1
         applied = event is not None and event_year < years
         products = self._product_rows(accounts, treatment) if applied and treatment else {}
+        refused = False
+        if applied and treatment is not None:
+            event_tracks = np.asarray(
+                [int(arrays_track[position]) for position in positions], dtype=np.int64
+            )
+            event_offsets = np.asarray(
+                [int(arrays_offset[position]) + event_year for position in positions],
+                dtype=np.int64,
+            )
+            refused = self._block_refused(event_tracks, event_offsets, treatment)
         totals: dict[tuple[int, str], float] = {}
         for position in positions:
             track = int(arrays_track[position])
@@ -1194,14 +1233,8 @@ class Simulator:
                     totals[key] = totals.get(key, 0.0) + area * self._table_value(row, offset)
             after_track = -1
             after_offset = 0
-            if applied and treatment is not None:
+            if applied and treatment is not None and not refused:
                 produced_at = offset + event_year
-                if self._block_refused(
-                    np.asarray([track], dtype=np.int64),
-                    np.asarray([produced_at], dtype=np.int64),
-                    treatment,
-                ):
-                    continue
                 transition = self._transition_for(track, treatment, produced_at)
                 if transition is not None:
                     after_track = transition[0]
@@ -1250,7 +1283,7 @@ class Simulator:
         positions = self._block_index().get(int(block_id), [])
         if not positions or not events:
             return {}
-        if HAVE_NUMBA and self.treatment_eligibility != BLOCK:
+        if HAVE_NUMBA:
             kernel = self._product_kernel
             if kernel is None or kernel.policy != self.treatment_eligibility:
                 kernel = ProductKernel(self)

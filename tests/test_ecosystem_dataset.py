@@ -20,6 +20,7 @@ from ws4.sim.engine import Simulator
 
 _FIXTURE = Path(__file__).resolve().parents[1] / "examples" / "synthetic"
 _ESTATE = Path(__file__).resolve().parents[1] / "examples" / "estate"
+_MATRIX = Path(__file__).resolve().parent / "fixtures" / "matrix"
 
 
 def _dataset(tmp_path: Path) -> Path:
@@ -244,6 +245,54 @@ def test_batch_succession_matches_the_per_fragment_process(tmp_path: Path) -> No
         ].iloc[0]
     )
     assert batch_volume == pytest.approx(per_fragment_volume)
+
+
+def test_fire_off_process_matches_conventional_managed_part_accounting(tmp_path: Path) -> None:
+    """With no fire, process and conventional harvest accounts agree on a mixed block."""
+    fragments = pd.read_csv(_MATRIX / "fragments.csv")
+    fragments.loc[0, "F_AGE"] = 45  # put block 1's managed fragment inside the CC window
+    fragments_path = tmp_path / "fragments.csv"
+    fragments.to_csv(fragments_path, index=False)
+    dataset = build_canonical_dataset(_MATRIX / "recipe.xml", fragments_path, tmp_path / "compiled")
+    schedule = pd.DataFrame({"block_id": [1], "treatment": ["CC"], "offset": [0]})
+    simulator = Simulator.from_dataset(dataset)
+    assert simulator.apply_treatments(schedule, 0) == {1}
+    report = simulator.treatment_report[0]
+    product = sum(
+        float(str(record["value"]))
+        for record in simulator._product_values
+        if str(record["account"]) == "product.Harvested.CC"
+    )
+    prepared = ProcessDataset.from_directory(dataset)
+    evaluation = prepared.evaluate(
+        {1: (("CC", 0),)},
+        horizon_years=1,
+        fire=FireConfig(ignition_rate_per_fragment_year=0.0),
+        regeneration=RegenerationConfig(establishment_probability=0.0),
+        seed=1,
+    )
+    harvest = next(event for event in evaluation.log.events if event.event_type == "harvest")
+    attributes = dict(harvest.attributes)
+    assert attributes["scheduled_area_ha"] == pytest.approx(report["scheduled_area_ha"])
+    assert attributes["managed_area_ha"] == pytest.approx(report["managed_area_ha"])
+    assert attributes["unmanaged_area_ha"] == pytest.approx(report["unmanaged_area_ha"])
+    assert attributes["block_refused_area_ha"] == pytest.approx(report["block_refused_area_ha"])
+    assert attributes["harvested_area_ha"] == pytest.approx(report["treated_area_ha"])
+    assert attributes["product.Harvested.CC"] == pytest.approx(product)
+    assert attributes["managed_area_ha"] == pytest.approx(13.75)
+    assert attributes["unmanaged_area_ha"] == pytest.approx(1.25)
+    accounts = {
+        str(row.account): float(str(row.value))
+        for row in evaluation.accounts.itertuples(index=False)
+    }
+    assert accounts["product.Harvested.CC"] == pytest.approx(product)
+    assert accounts["harvest.area_ha_total"] == pytest.approx(13.75)
+    assert accounts["fire.count_total"] == 0.0
+    # The retained unmanaged fragment stays on its treatment-less track.
+    unmanaged = evaluation.state.cohorts.loc[
+        evaluation.state.cohorts["fragment_id"].astype(str) == "3"
+    ]
+    assert unmanaged["track_id"].astype(int).tolist() == [3]
 
 
 def test_dataset_search_carries_track_transitions_into_candidates(tmp_path: Path) -> None:

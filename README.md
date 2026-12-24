@@ -12,9 +12,11 @@ optimization rather than allocated afterwards.
 - **Blocks** are a runtime aggregate of **fragments**; block geometry is not a compile-time input.
 - **Compilation happens at the fragment level** (tracks, curves, treatments, features/products).
 - **Runtime aggregation**: product and feature attributes are summed to the block level on the fly.
-- **Block treatment operability** is the set intersection across a block's constituent fragments. If
-  fragments differ in eligibility/operability, the block's available treatment set can be narrow or
-  empty.
+- **Block treatment operability** is the set intersection across the managed part of a block's
+  constituent fragments — the fragments whose track offers treatments. Unmanaged portions (for
+  example retained area on a track with no treatments) are outside the test and remain unchanged.
+  If the managed fragments differ in eligibility/operability, the block's available treatment set
+  can be narrow or empty.
 
 The design favors columnar datasets (Parquet/Arrow), vectorized kernels, and parallel evaluation.
 

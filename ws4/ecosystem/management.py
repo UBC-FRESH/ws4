@@ -166,10 +166,13 @@ class ScheduleSource(DecisionSource):
         cohorts whose track offers the treatment, takes the compiled target track and age, and
         reports the product values it makes on the pre-treatment state.
     eligibility : str, optional
-        ``strict`` (default) treats a cohort only when its pre-event age falls inside a
-        compiled window of its track's treatment and the eligible rows agree; ``legacy``
-        applies the last compiled row of the key at any age, which is the behaviour before
-        `UBC-FRESH/ws4#1439` was fixed.
+        ``block`` (default) is whole-block operability over the managed part: a block is
+        treated only when every positive-area managed cohort (one whose track offers treatments)
+        is operable for the treatment. A managed cohort whose track does not offer the treatment
+        vetoes the block as surely as one outside its window; unmanaged cohorts stay unchanged
+        and are outside the test. ``strict`` (nonstandard, historical audit) treats the eligible
+        managed cohorts and skips the rest; ``legacy`` (nonstandard, historical audit) applies
+        the last compiled row at any age.
     batch : bool, optional
         Emit one event per treatment and year instead of one event per fragment (default
         True). The batch event names its blocks and applies the harvest in one vectorized
@@ -189,7 +192,7 @@ class ScheduleSource(DecisionSource):
     track_transitions: Mapping[tuple[int, str], int] = field(default_factory=dict)
     batch: bool = True
     treatments: CompiledTreatments | None = None
-    eligibility: str = STRICT
+    eligibility: str = BLOCK
     # Fragment to block, built once from ``block_fragments`` so a harvest event can flag the
     # blocks it only partly treated.
     _block_of_fragment: Mapping[int, int] = field(default_factory=dict, init=False, repr=False)
@@ -456,7 +459,9 @@ class ScheduleSource(DecisionSource):
             ]
             source_tracks = [track for track, flag in zip(source_tracks, keep, strict=True) if flag]
             source_ages = [age for age, flag in zip(source_ages, keep, strict=True) if flag]
-            definitions = [definition for definition in definitions if definition is not None]
+            definitions = [
+                definition for definition, flag in zip(definitions, keep, strict=True) if flag
+            ]
             if group.empty:
                 return state
         removed = group["area_fraction"].astype(float) * fraction

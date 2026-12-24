@@ -76,7 +76,11 @@ The design principles
 
 **Fragments compile; blocks aggregate.** The compiled matrix is fragment-level and small; blocks are
 a runtime view used for operability, reporting, and spatial metrics. One matrix therefore serves
-many block layouts.
+many block layouts. A block's managed part is the fragments whose track offers treatments; its
+unmanaged portion (for example retained area on a track with no treatments) is outside the test
+and remains unchanged. A block is operable for a treatment only when every managed fragment is:
+its own track offers the treatment and its own pre-event age lies inside a compiled window. A
+missing treatment on any managed fragment vetoes the block, and a refused block keeps its state.
 
 **The compiled dataset is the contract.** Ingestion is the only producer, execution is the only
 consumer, and the boundary is a directory of Parquet tables with a manifest. If a study is

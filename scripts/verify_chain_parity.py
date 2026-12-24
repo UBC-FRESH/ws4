@@ -183,21 +183,22 @@ def isolated_walk(
                 )
                 for index in range(len(positions)):
                     status = simulator._status_for(tracks[index], treatment, ages[index])
+                    managed = tracks[index] in simulator._managed_tracks
                     transition = (
                         None
-                        if refused_block
+                        if refused_block or not managed
                         else simulator._transition_for(tracks[index], treatment, ages[index])
                     )
                     areas[f"status_{status}_area_ha"] += block_area[index]
                     areas["scheduled_area_ha"] += block_area[index]
-                    if status == "absent":
+                    if not managed:
                         areas["unmanaged_area_ha"] += block_area[index]
                     else:
                         areas["managed_area_ha"] += block_area[index]
-                        if status in ("outside", "conflict"):
+                        if status not in ("single", "equivalent"):
                             areas["ineligible_managed_area_ha"] += block_area[index]
-                    if refused_block:
-                        areas["block_refused_area_ha"] += block_area[index]
+                        if refused_block:
+                            areas["block_refused_area_ha"] += block_area[index]
                     if transition is None:
                         continue
                     areas["treated_area_ha"] += block_area[index]

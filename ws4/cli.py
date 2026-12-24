@@ -274,11 +274,13 @@ def simulate(
         help="Compute connectivity, age-class, and fragmentation accounts (requires --topology).",
     ),
     treatment_eligibility: str = typer.Option(
-        "strict",
+        "block",
         "--treatment-eligibility",
         help=(
-            "strict: apply a treatment only when the fragment's pre-event age is inside a "
-            "compiled window; legacy: apply the last compiled row of the key at any age."
+            "block (default): whole-block intersection over the managed part, every managed "
+            "constituent fragment must be operable; unmanaged fragments stay unchanged; strict: "
+            "treat eligible managed fragments and skip the rest (nonstandard); legacy: apply "
+            "the last compiled row at any age (nonstandard)."
         ),
     ),
     treatment_report: Path = typer.Option(
@@ -3095,11 +3097,13 @@ def ecosystem_run_dataset(
     ),
     seed: int = typer.Option(1, "--seed", help="Random-tape seed."),
     treatment_eligibility: str = typer.Option(
-        "strict",
+        "block",
         "--treatment-eligibility",
         help=(
-            "strict: treat a cohort only when its pre-event age is inside a compiled window; "
-            "legacy: apply the last compiled row of the key at any age."
+            "block (default): whole-block intersection over the managed part, every managed "
+            "constituent cohort must be operable; unmanaged cohorts stay unchanged; strict: "
+            "treat eligible managed cohorts and skip the rest (nonstandard); legacy: apply "
+            "the last compiled row at any age (nonstandard)."
         ),
     ),
     json_output: bool = typer.Option(False, "--json", help="Emit a stable JSON summary."),

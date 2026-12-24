@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from ws4.build.compiler import build_canonical_dataset
 from ws4.cli import (
     _filter_seed,
     _index_fingerprint,
@@ -14,6 +15,9 @@ from ws4.cli import (
 )
 from ws4.opt.engine import OptimizeConfig, Optimizer
 from ws4.opt.model2_index import CandidateIndex
+from ws4.sim.engine import Simulator
+
+_FIXTURE = Path(__file__).resolve().parents[1] / "examples" / "synthetic"
 
 
 def _index() -> CandidateIndex:
@@ -80,28 +84,72 @@ def _optimizer(years: int) -> Optimizer:
     return optimizer
 
 
-def test_chains_skip_ages_without_defined_products() -> None:
+def _simulator(tmp_path: Path, treatments: list[tuple[int, str, int, int, int, int]]) -> Simulator:
+    """Compile the synthetic fixture with a treatments table.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        The temporary directory.
+    treatments : list of tuple
+        Each row is ``(track_id, treatment, begin, end, new_track, offset)``.
+
+    Returns
+    -------
+    Simulator
+        A simulator whose resolver reads those windows.
+    """
+    dataset = build_canonical_dataset(
+        _FIXTURE / "recipe.xml", _FIXTURE / "fragments.csv", tmp_path / "compiled"
+    )
+    frame = pd.DataFrame(
+        [
+            {
+                "track_id": track,
+                "treatment": name,
+                "begin": begin,
+                "end": end,
+                "new_track": new_track,
+                "offset": offset,
+                "relative": 0,
+                "retain": 0,
+            }
+            for track, name, begin, end, new_track, offset in treatments
+        ]
+    )
+    frame.to_parquet(dataset / "treatments.parquet", index=False)
+    products = pd.DataFrame(
+        [{"track_id": 1, "treatment": "CC", "label": "product.Volume", "curve_id": 2}]
+    )
+    products.to_parquet(dataset / "products.parquet", index=False)
+    return Simulator.from_dataset(dataset)
+
+
+def test_chains_skip_ages_without_defined_products(tmp_path: Path) -> None:
     """A treatment year whose product curves are undefined is not a candidate."""
     optimizer = _optimizer(100)
+    simulator = _simulator(tmp_path, [(1, "CC", 10, 1000, 1, 0)])
     by_track = {1: [("CC", 10, 1000, 1, 0)]}
     defined = {(1, "CC"): np.asarray([True] * 30 + [False] * 71)}
-    chains = optimizer._chains(by_track, 1, 0, 1, defined)
+    chains = optimizer._block_chains(simulator, [(1, 0)], by_track, 1, defined)
     years = [chain[0][1] for chain in chains]
     assert years == list(range(10, 30))
 
 
-def test_chains_keep_every_year_when_products_are_defined() -> None:
+def test_chains_keep_every_year_when_products_are_defined(tmp_path: Path) -> None:
     """With no mask the chain builder is unchanged."""
     optimizer = _optimizer(100)
+    simulator = _simulator(tmp_path, [(1, "CC", 10, 1000, 1, 0)])
     by_track = {1: [("CC", 10, 1000, 1, 0)]}
-    chains = optimizer._chains(by_track, 1, 0, 1, None)
+    chains = optimizer._block_chains(simulator, [(1, 0)], by_track, 1, None)
     years = [chain[0][1] for chain in chains]
     assert years == list(range(10, 100))
 
 
-def test_later_rotations_respect_the_defined_mask() -> None:
+def test_later_rotations_respect_the_defined_mask(tmp_path: Path) -> None:
     """A second rotation is filtered on the track and age it actually reaches."""
     optimizer = _optimizer(200)
+    simulator = _simulator(tmp_path, [(1, "CC", 10, 1000, 2, 0), (2, "CC", 10, 1000, 2, 0)])
     by_track = {
         1: [("CC", 10, 1000, 2, 0)],
         2: [("CC", 10, 1000, 2, 0)],
@@ -111,7 +159,7 @@ def test_later_rotations_respect_the_defined_mask() -> None:
         (1, "CC"): np.asarray([True] * 351),
         (2, "CC"): np.asarray([True] * 20 + [False] * 331),
     }
-    chains = optimizer._chains(by_track, 1, 0, 2, defined)
+    chains = optimizer._block_chains(simulator, [(1, 0)], by_track, 2, defined)
     second = [(chain[0][1], chain[1][1]) for chain in chains if len(chain) == 2]
     assert second, "expected multi-rotation chains"
     # The second event is priced on track 2 at the age it reaches, so the gap

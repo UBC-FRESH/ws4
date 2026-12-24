@@ -97,11 +97,11 @@ def _write_split_matrix(root: Path) -> tuple[Path, Path, Path]:
     matrix.mkdir()
     for name, frame in _LEGACY.items():
         frame.to_csv(matrix / name, index=False)
-    # one block, two portions: 5 ha unmanaged on track 1, 3 ha managed on track 2, both at age 10
+    # one block, two portions: 5 ha managed on track 1, 3 ha unmanaged on track 2, both at age 10
     pd.DataFrame(
         {
             "BLOCK": [1, 1],
-            "TYPE": ["unmanaged", "managed"],
+            "TYPE": ["managed", "unmanaged"],
             "TRACK": [1, 2],
             "OFFSET": [10, 10],
             "AREA": [5.0, 3.0],
@@ -134,8 +134,8 @@ def test_a_split_block_without_a_track_column_is_refused(tmp_path: Path) -> None
         ingest_legacy_matrix(matrix, without_track, tmp_path / "compiled")
 
 
-def test_candidates_use_a_treatment_bearing_split_fragment(tmp_path: Path) -> None:
-    """A split block with a treatment-less first fragment still has candidates."""
+def test_candidates_use_the_managed_portion_of_a_split_block(tmp_path: Path) -> None:
+    """A split block's unmanaged fragment is outside the test; its managed fragment offers CC."""
     matrix, with_track, _without_track = _write_split_matrix(tmp_path)
     names = pd.read_csv(matrix / "tracknames.csv")
     names = pd.concat([names, pd.DataFrame({"TRACK": [2], "STRATA": ["all2"]})], ignore_index=True)
@@ -144,6 +144,38 @@ def test_candidates_use_a_treatment_bearing_split_fragment(tmp_path: Path) -> No
     blocks.to_csv(matrix / "blocks.csv", index=False)
     fragments = pd.read_csv(with_track).iloc[::-1].reset_index(drop=True)
     fragments.to_csv(with_track, index=False)
+
+    dataset = ingest_legacy_matrix(matrix, with_track, tmp_path / "compiled")
+    options = Optimizer.from_dataset(dataset, OptimizeConfig(years=10)).candidates()
+    assert options[1]
+
+
+def test_candidates_veto_a_split_block_when_a_managed_fragment_lacks_the_treatment(
+    tmp_path: Path,
+) -> None:
+    """A managed fragment offering only another treatment vetoes the whole-block candidate."""
+    matrix, with_track, _without_track = _write_split_matrix(tmp_path)
+    names = pd.read_csv(matrix / "tracknames.csv")
+    names = pd.concat([names, pd.DataFrame({"TRACK": [2], "STRATA": ["all2"]})], ignore_index=True)
+    names.to_csv(matrix / "tracknames.csv", index=False)
+    treatments = pd.read_csv(matrix / "treatments.csv")
+    other = treatments.assign(TRACK=2, TREATMENT="FT")
+    pd.concat([treatments, other], ignore_index=True).to_csv(matrix / "treatments.csv", index=False)
+
+    dataset = ingest_legacy_matrix(matrix, with_track, tmp_path / "compiled")
+    options = Optimizer.from_dataset(dataset, OptimizeConfig(years=10)).candidates()
+    assert options[1] == []
+
+
+def test_candidates_allow_a_split_block_when_every_fragment_is_operable(tmp_path: Path) -> None:
+    """When both portions offer the treatment the split block has candidates."""
+    matrix, with_track, _without_track = _write_split_matrix(tmp_path)
+    names = pd.read_csv(matrix / "tracknames.csv")
+    names = pd.concat([names, pd.DataFrame({"TRACK": [2], "STRATA": ["all2"]})], ignore_index=True)
+    names.to_csv(matrix / "tracknames.csv", index=False)
+    treatments = pd.read_csv(matrix / "treatments.csv")
+    treatments = pd.concat([treatments, treatments.assign(TRACK=2)], ignore_index=True)
+    treatments.to_csv(matrix / "treatments.csv", index=False)
 
     dataset = ingest_legacy_matrix(matrix, with_track, tmp_path / "compiled")
     options = Optimizer.from_dataset(dataset, OptimizeConfig(years=10)).candidates()

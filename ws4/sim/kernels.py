@@ -65,6 +65,8 @@ def gather_chain_products(
     product_slots: np.ndarray,
     table: np.ndarray,
     age_max: int,
+    track_managed: np.ndarray,
+    require_all: int,
     out_year: np.ndarray,
     out_slot: np.ndarray,
     out_value: np.ndarray,
@@ -91,6 +93,14 @@ def gather_chain_products(
         The curve table, indexed by row and integer age.
     age_max : int
         The largest valid age column.
+    track_managed : numpy.ndarray
+        Per track slot, 1 when the track offers any compiled treatment (the block's managed
+        part) and 0 when it offers none (the unmanaged part). Unmanaged fragments are outside
+        the intersection and never transition.
+    require_all : int
+        When 1, a treatment is applied only if every managed fragment of the block is operable
+        for it, which is the whole-block intersection; otherwise each managed fragment resolves
+        alone.
     out_year, out_slot, out_value : numpy.ndarray
         Output buffers (at least the number of cells long).
 
@@ -102,6 +112,7 @@ def gather_chain_products(
     tracks = pos_track.copy()
     ages = pos_age.copy()
     n = tracks.shape[0]
+    chosen = np.full(n, -1, dtype=np.int64)
     current = 0
     count = 0
     for e in range(event_years.shape[0]):
@@ -112,37 +123,45 @@ def gather_chain_products(
             for i in range(n):
                 ages[i] += gap
             current = year
+        all_ok = True
         for i in range(n):
             track = tracks[i]
-            area = pos_area[i]
             raw_age = ages[i]
-            # Resolve the treatment against the age the fragment has before the event: the
-            # first eligible window applies, an age outside every window does not apply, and
-            # eligible rows that disagree are refused.
+            if track_managed[track] == 0:
+                chosen[i] = -1
+                continue
             first = window_start[track, slot]
             last = first + window_count[track, slot]
             matched = 0
+            w_first = -1
             conflict = False
-            new_track = -1
-            new_offset = 0
-            relative = 0
             for w in range(first, last):
                 if window_begin[w] <= raw_age and raw_age <= window_end[w]:
                     if matched == 0:
-                        new_track = window_track[w]
-                        new_offset = window_offset[w]
-                        relative = window_relative[w]
+                        w_first = w
                     elif (
-                        window_track[w] != new_track
-                        or window_offset[w] != new_offset
-                        or window_relative[w] != relative
+                        window_track[w] != window_track[w_first]
+                        or window_offset[w] != window_offset[w_first]
+                        or window_relative[w] != window_relative[w_first]
                     ):
                         conflict = True
                     matched += 1
-            if matched == 0 or conflict or new_track < 0:
+            if matched == 0 or conflict or window_track[w_first] < 0:
+                chosen[i] = -1
+                all_ok = False
+            else:
+                chosen[i] = w_first
+        if require_all and not all_ok:
+            continue
+        for i in range(n):
+            w = chosen[i]
+            if w < 0:
                 continue
+            track = tracks[i]
             start = product_start[track, slot]
             stop = start + product_count[track, slot]
+            area = pos_area[i]
+            raw_age = ages[i]
             age = raw_age
             if age < 0:
                 age = 0
@@ -153,11 +172,11 @@ def gather_chain_products(
                 out_slot[count] = product_slots[j]
                 out_value[count] = area * table[product_rows[j], age]
                 count += 1
-            tracks[i] = new_track
-            if relative:
-                ages[i] = raw_age + new_offset
+            tracks[i] = window_track[w]
+            if window_relative[w]:
+                ages[i] = raw_age + window_offset[w]
             else:
-                ages[i] = new_offset
+                ages[i] = window_offset[w]
     return count
 
 
@@ -235,6 +254,10 @@ class ProductKernel:
             | {int(track) for track in simulator.treatments["new_track"].unique()}
         )
         self.track_slot = {track: index for index, track in enumerate(tracks)}
+        self.track_managed = np.asarray(
+            [1 if int(track) in simulator._managed_tracks else 0 for track in tracks],
+            dtype=np.int64,
+        )
         self.max_products = 1
         rows: list[int] = []
         slots: list[int] = []
@@ -377,6 +400,8 @@ class ProductKernel:
             self.product_slots,
             self.table,
             self.age_max,
+            self.track_managed,
+            1 if self.policy == "block" else 0,
             self._out[0],
             self._out[1],
             self._out[2],

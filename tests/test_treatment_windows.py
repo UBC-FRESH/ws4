@@ -368,7 +368,7 @@ def test_a_relative_window_adds_to_the_pre_event_age(tmp_path: Path) -> None:
 
 
 def test_a_block_of_mixed_tracks_treats_only_the_offering_track(tmp_path: Path) -> None:
-    """A fragment whose track does not offer the treatment is reported as absent."""
+    """Under the default block policy the managed fragment is treated and the unmanaged stays."""
     dataset = _dataset(tmp_path, pd.DataFrame([_row(40, 50, new_track=2, track=1)]))
     simulator = Simulator.from_dataset(dataset)
     _retarget(simulator, 2, block_id=1, track_id=9)  # a track that does not offer CC
@@ -378,6 +378,9 @@ def test_a_block_of_mixed_tracks_treats_only_the_offering_track(tmp_path: Path) 
     assert _fragments(simulator)[2] == (9, 60)
     report = simulator.treatment_report[0]
     assert report["scheduled_area_ha"] == pytest.approx(5.0)
+    assert report["managed_area_ha"] == pytest.approx(3.0)
+    assert report["unmanaged_area_ha"] == pytest.approx(2.0)
+    assert report["block_refused_area_ha"] == pytest.approx(0.0)
     assert report["treated_area_ha"] == pytest.approx(3.0)
     assert report["status_absent_area_ha"] == pytest.approx(2.0)
 
@@ -872,7 +875,7 @@ def test_two_treatments_in_one_year_are_both_priced(tmp_path: Path) -> None:
 def test_a_product_criterion_is_a_share_of_the_whole_block(tmp_path: Path) -> None:
     """A partly treated block divides its product by the block's area, not the treated area."""
     dataset = _same_year_dataset(tmp_path)
-    simulator = Simulator.from_dataset(dataset)
+    simulator = Simulator.from_dataset(dataset, treatment_eligibility=STRICT)
     _retarget(simulator, 2, block_id=1)  # a 2 ha fragment at age 60, outside the CC window
     series = simulator.block_criteria_series(1, [("CC", 0)], "product.Volume", 3)
     # Only the 3 ha fragment is treated: 3 x 120 = 360 over a 5 ha block.
@@ -932,9 +935,9 @@ def _block_dataset(tmp_path: Path) -> Path:
 
 
 def test_the_strict_policy_treats_only_the_eligible_fragment(tmp_path: Path) -> None:
-    """A block with one ineligible managed fragment loses that fragment and keeps the rest."""
+    """Under the nonstandard partial-block mode an ineligible fragment is skipped."""
     dataset = _block_dataset(tmp_path)
-    simulator = Simulator.from_dataset(dataset)
+    simulator = Simulator.from_dataset(dataset, treatment_eligibility=STRICT)
     _retarget(simulator, 2, block_id=1, age=55)  # between the two windows
     simulator.apply_treatments(_schedule([(1, "CC", 0)]), 0)
     report = simulator.treatment_report[0]
@@ -962,15 +965,40 @@ def test_the_block_policy_refuses_the_whole_block(tmp_path: Path) -> None:
 
 
 def test_an_unmanaged_fragment_does_not_refuse_the_block(tmp_path: Path) -> None:
-    """A fragment whose track does not offer the treatment is outside the block test."""
+    """An unmanaged fragment stays unchanged and does not veto the managed part."""
     dataset = _block_dataset(tmp_path)
     simulator = Simulator.from_dataset(dataset, treatment_eligibility=BLOCK)
-    _retarget(simulator, 2, block_id=1, track_id=9)  # a track that does not offer CC
-    simulator.apply_treatments(_schedule([(1, "CC", 0)]), 0)
+    _retarget(simulator, 2, block_id=1, track_id=9)  # a track with no treatments
+    disturbed = simulator.apply_treatments(_schedule([(1, "CC", 0)]), 0)
     report = simulator.treatment_report[0]
+    assert disturbed == {1}
     assert report["treated_area_ha"] == pytest.approx(3.0)
+    assert report["managed_area_ha"] == pytest.approx(3.0)
     assert report["unmanaged_area_ha"] == pytest.approx(2.0)
     assert report["block_refused_area_ha"] == pytest.approx(0.0)
+    assert _products(simulator)["product.Volume"] == pytest.approx(360.0)
+    assert _fragments(simulator) == {1: (2, 0), 2: (9, 60)}
+
+
+def test_a_managed_fragment_without_the_treatment_refuses_the_block(tmp_path: Path) -> None:
+    """A track offering another treatment is managed, so its missing CC still vetoes."""
+    dataset = _block_dataset(tmp_path)
+    treatments = pd.read_parquet(dataset / "treatments.parquet")
+    treatments = pd.concat(
+        [treatments, pd.DataFrame([_row(0, 100, new_track=9, track=9, treatment="FT")])],
+        ignore_index=True,
+    )
+    treatments.to_parquet(dataset / "treatments.parquet", index=False)
+    simulator = Simulator.from_dataset(dataset, treatment_eligibility=BLOCK)
+    _retarget(simulator, 2, block_id=1, track_id=9)
+    disturbed = simulator.apply_treatments(_schedule([(1, "CC", 0)]), 0)
+    report = simulator.treatment_report[0]
+    assert disturbed == set()
+    assert report["treated_area_ha"] == pytest.approx(0.0)
+    assert report["managed_area_ha"] == pytest.approx(5.0)
+    assert report["ineligible_managed_area_ha"] == pytest.approx(2.0)
+    assert report["block_refused_area_ha"] == pytest.approx(5.0)
+    assert _products(simulator) == {}
 
 
 def test_the_block_policy_reaches_the_chain_helpers(tmp_path: Path) -> None:

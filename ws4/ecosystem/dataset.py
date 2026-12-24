@@ -21,7 +21,7 @@ import pandas as pd
 from ..fire.growth import FragmentSupport, GrowthConfig, SiteGrid
 from ..opt.objective import Target
 from ..patch.accounts import load_patch_edges_detailed
-from ..sim.treatment_windows import STRICT
+from ..sim.treatment_windows import BLOCK
 from .bridge import BridgeError, VolumeBridgeConfig, track_age_volume_curves_from_frame
 from .evaluation import ProcessScheduleEvaluation, evaluate_process_schedule
 from .fire import FireConfig, FireEdge
@@ -888,7 +888,7 @@ class ProcessDataset:
         edges: Sequence[FireEdge] | None = None,
         harvest_fraction: float = 1.0,
         targets: Sequence[Target] = (),
-        eligibility: str = STRICT,
+        eligibility: str = BLOCK,
         scenario_id: str = "process-dataset",
         seed: int = 0,
     ) -> ProcessScheduleEvaluation:
@@ -919,7 +919,7 @@ class ProcessDataset:
         targets : sequence of Target, optional
             Targets priced against the final accounts.
         eligibility : str, optional
-            ``strict`` (default) or ``legacy`` treatment eligibility, see
+            ``block`` (default), ``strict``, or ``legacy`` treatment eligibility, see
             :mod:`ws4.sim.treatment_windows`.
         scenario_id : str, optional
             Scenario id.
