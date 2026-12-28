@@ -5980,3 +5980,10 @@ tests: 129 passed. Dashboard: `OVERALL: GREEN`.
   or duplicate accounts, and the spread, carbon, scenario and SDMD options.
 - The package metadata now carries a real support email in place of the placeholder address,
   so that users have a contact for questions. Tracked in issue #1457.
+
+## 2026-12-28
+
+- Changed the primary licence of original WS4 software to MIT at the maintainer's direction.
+  Retained the Apache-2.0 text and bundled data and vendor notices; updated package and citation
+  metadata, release notes, contribution guidance and documentation. No source algorithms,
+  experimental revisions, tags or published distributions changed. Required PR CI pending.

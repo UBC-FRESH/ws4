@@ -6,6 +6,5 @@ authors:
   - name: "UBC FRESH Lab"
 repository-code: "https://github.com/UBC-FRESH/ws4"
 url: "https://github.com/UBC-FRESH/ws4"
-license: "Apache-2.0"
+license: "MIT"
 version: "0.2.0"
-date-released: "2026-10-26"

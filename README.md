@@ -54,3 +54,9 @@ twenty times faster per iteration than the legacy `sa` engine, and every run re-
 with the exact objective (`exact_match` in the summary). Pass `--engine sa|tabu|ils|threshold` for the
 legacy metaheuristics, and `--engine sa` when you need `--mip-bound`/`--lp-bound`. See
 `docs/reference/optimizer.rst`.
+
+## License
+
+WS4's original software is available under the [MIT License](LICENSE). Bundled third-party
+materials retain their own terms; see [licensing and notices](THIRD_PARTY_LICENSES.md).
+The Apache-2.0 grants for previous revisions and releases remain in effect.

@@ -1,3 +1,9 @@
+# Unreleased
+
+- WS4's original software is now MIT-licensed. Bundled third-party material retains its
+  existing licences; see `THIRD_PARTY_LICENSES.md`. The historical releases below retain
+  their original licence terms.
+
 # WS4 0.2.0
 
 Target release: 2026-10-26
@@ -101,7 +107,7 @@ Published at https://ubc-fresh.github.io/ws4/.
 
 ## License
 
-Apache-2.0. See `LICENSE`.
+Apache-2.0 for this release; see its original licence or `LICENSE-APACHE-2.0`.
 
 # WS4 0.1.0
 
@@ -196,4 +202,4 @@ Published at https://ubc-fresh.github.io/ws4/.
 
 ## License
 
-Apache-2.0. See `LICENSE`.
+Apache-2.0 for this release; see its original licence or `LICENSE-APACHE-2.0`.

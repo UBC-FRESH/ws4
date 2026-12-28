@@ -9,8 +9,8 @@ description = "WS4: Wood Supply Simulation System (Spatially explicit)"
 authors = [{name = "FRESH Lab", email = "gregory.paradis@ubc.ca"}]
 requires-python = ">=3.11"
 readme = "README.md"
-license = "Apache-2.0"
-license-files = ["LICENSE"]
+license = "MIT AND Apache-2.0 AND BSD-3-Clause"
+license-files = ["LICENSE", "LICENSE-APACHE-2.0", "THIRD_PARTY_LICENSES.md", "ws4/web/static/vendor/*.LICENSE.txt"]
 keywords = ["forestry", "forest estate model", "simulation", "optimization", "spatial"]
 classifiers = [
   "Development Status :: 3 - Alpha",
