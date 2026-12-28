@@ -8,6 +8,9 @@ lines, and checkboxes below, so keep their format.
 Every phase starts as `planned` with `Parent issue: TBD`. Activate a phase only after its parent issue
 exists and the maintainer approves it.
 
+Licensing: the maintainer selected MIT for original WS4 software on 2026-12-28.
+Third-party and prior Apache-2.0 grants are preserved; see `THIRD_PARTY_LICENSES.md`.
+
 ## Issue Tracker Map
 
 | Phase | Parent issue | Branch | Status |

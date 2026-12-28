@@ -2,6 +2,12 @@
 
 Read `AGENTS.md` and `ROADMAP.md` before non-trivial work.
 
+## License
+
+Original contributions to WS4 are made under the [MIT License](LICENSE), unless explicitly
+agreed otherwise. Do not submit third-party material without permission to redistribute it;
+retain attribution and licence notices and document them in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+
 ## Setup
 
 ```bash

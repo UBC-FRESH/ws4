@@ -6,7 +6,8 @@ Welcome to the **Wood Supply Simulation System** (``ws4``) documentation. WS4 is
 open-source, command-line-first forest estate model that treats **space as first-class**:
 fragments are the decision units, blocks aggregate them at runtime, and adjacency, patch
 structure, and road access are enforced inside simulation and optimization rather than
-allocated after the fact.
+allocated after the fact. WS4's original software is MIT-licensed; bundled third-party
+materials retain their own terms (see `licensing and notices <https://github.com/UBC-FRESH/ws4/blob/main/THIRD_PARTY_LICENSES.md>`_).
 
 .. note::
 
